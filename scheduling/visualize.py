@@ -109,3 +109,26 @@ def plot_compare_bars(ax_ms: Axes, ax_time: Axes, rows: List[dict]) -> None:
     ax_time.set_title("So sánh thời gian chạy", fontsize=10)
     ax_time.legend(fontsize=7)
     ax_time.grid(axis="y", alpha=0.3)
+
+def plot_heuristic_bars(ax: Axes, rows: List[tuple], title: str = "") -> None:
+    """rows: (tên heuristic, số nút mở rộng, đã chứng minh tối ưu?, Cmax) - trục y dạng log."""
+    ax.clear()
+    ax.set_axis_on()
+    ax.legend_ = None
+    names = [r[0] for r in rows]
+    nodes = [max(1, r[1]) for r in rows]
+    colors = ["#59A14F" if r[2] else "#E15759" for r in rows]
+    bars = ax.bar(range(len(rows)), nodes, color=colors, edgecolor="black", linewidth=0.6)
+    ax.set_yscale("log")
+    for b, r in zip(bars, rows):
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() * 1.15,
+                f"{r[1]:,} nút\nCmax={r[3]}" + ("" if r[2] else "\n(chưa TƯ)"),
+                ha="center", va="bottom", fontsize=8)
+    ax.set_xticks(range(len(rows)))
+    ax.set_xticklabels(names, fontsize=8)
+    ax.set_ylim(1, max(nodes) * 30)
+    ax.set_ylabel("Số nút mở rộng (thang log)")
+    ax.set_title(title or "So sánh heuristic của A*", fontsize=10)
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(handles=[Patch(color="#59A14F", label="Đã chứng minh tối ưu"),
+                       Patch(color="#E15759", label="Chưa (hết giới hạn)")], fontsize=8, loc="upper right")
