@@ -1,0 +1,6 @@
+# Ví dụ 3x3
+# Mỗi dòng: cặp (máy thời_gian) theo thứ tự công đoạn
+3 3
+0 3  1 2  2 2
+0 2  2 1  1 4
+1 4  2 3
