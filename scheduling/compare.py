@@ -96,3 +96,35 @@ def run_comparison(instances: List[Instance], a_cfg: AStarConfig, c_params: CSAP
         if should_stop and should_stop():
             break
     return rows
+
+
+CSV_COLUMNS = [
+    "instance", "size", "n_ops", "lower_bound", "reference",
+    "astar_makespan", "astar_optimal", "astar_gap", "astar_time", "astar_expanded", "astar_max_open",
+    "csa_best", "csa_mean", "csa_worst", "csa_std", "csa_gap_best", "csa_hit_ref", "csa_runs",
+    "csa_time_mean", "csa_evals_mean", "astar_status",
+]
+
+
+def save_csv(rows: List[dict], path: str) -> None:
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()
+                        if k in CSV_COLUMNS})
+
+
+def format_table(rows: List[dict]) -> str:
+    head = (f"{'Bộ dữ liệu':<26}{'Cỡ':>7}{'LB':>6}{'A*':>7}{'CMTƯ':>5}{'t A*(s)':>9}{'Nút A*':>9}"
+            f"{'CSA best':>9}{'CSA TB':>8}{'std':>6}{'t CSA(s)':>9}{'Đạt tốt nhất':>13}")
+    lines = [head, "-" * len(head)]
+    for r in rows:
+        lines.append(
+            f"{r['instance'][:25]:<26}{r['size']:>7}{r['lower_bound']:>6}"
+            f"{(r['astar_makespan'] or '-'):>7}{('có' if r['astar_optimal'] else 'chưa'):>5}"
+            f"{r['astar_time']:>9.2f}{r['astar_expanded']:>9}"
+            f"{r['csa_best']:>9}{r['csa_mean']:>8.1f}{r['csa_std']:>6.1f}{r['csa_time_mean']:>9.2f}"
+            f"{str(r['csa_hit_ref']) + '/' + str(r['csa_runs']):>13}"
+        )
+    return "\n".join(lines)
