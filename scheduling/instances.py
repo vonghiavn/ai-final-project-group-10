@@ -84,3 +84,97 @@ KNOWN_OPTIMUM: Dict[str, int] = {"ft06 (6x6, tối ưu 55)": 55}
 
 def get_preset(name: str) -> Instance:
     return PRESETS[name]()
+
+
+# Bộ thực nghiệm chuẩn: các ví dụ có sẵn + các bài ngẫu nhiên kích thước tăng dần
+BENCHMARK_SIZES_QUICK = [(8, 5), (10, 5)]
+BENCHMARK_SIZES_FULL = [(8, 5), (8, 8), (10, 5), (10, 10), (15, 5), (15, 10), (20, 5), (20, 10)]
+
+
+def benchmark_set(quick: bool = False) -> List[Instance]:
+    insts = [fn() for fn in PRESETS.values()]
+    sizes = BENCHMARK_SIZES_QUICK if quick else BENCHMARK_SIZES_FULL
+    insts += [random_instance(n, m, 1, 20, seed=1) for n, m in sizes]
+    return insts
+
+
+# ----------------------------------------------------------------------------
+# Sinh ngẫu nhiên
+# ----------------------------------------------------------------------------
+def random_instance(
+    n_jobs: int,
+    n_machines: int,
+    p_min: int = 1,
+    p_max: int = 10,
+    seed: Optional[int] = None,
+    full_route: bool = True,
+) -> Instance:
+    """
+    Sinh ngẫu nhiên một bài toán JSSP.
+    full_route=True : mỗi job đi qua TẤT CẢ các máy theo một hoán vị ngẫu nhiên (JSSP chuẩn).
+    full_route=False: mỗi job đi qua một tập con ngẫu nhiên các máy (1..m công đoạn).
+    """
+    if n_jobs < 1 or n_machines < 1:
+        raise ValueError("Số job và số máy phải >= 1")
+    if p_min < 1 or p_max < p_min:
+        raise ValueError("Khoảng thời gian xử lý không hợp lệ (1 <= pmin <= pmax)")
+    rng = random.Random(seed)
+    jobs = []
+    for _ in range(n_jobs):
+        machines = list(range(n_machines))
+        rng.shuffle(machines)
+        if not full_route:
+            machines = machines[: rng.randint(1, n_machines)]
+        jobs.append([(m, rng.randint(p_min, p_max)) for m in machines])
+    name = f"Ngẫu nhiên {n_jobs}x{n_machines} (seed={seed})"
+    return Instance(name, jobs, n_machines)
+
+
+# ----------------------------------------------------------------------------
+# Đọc / ghi văn bản
+# ----------------------------------------------------------------------------
+def parse_instance(text: str, name: str = "Dữ liệu nhập") -> Instance:
+    lines = [ln.split("#", 1)[0].strip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        raise ValueError("Dữ liệu rỗng")
+    try:
+        header = [int(x) for x in lines[0].split()]
+    except ValueError:
+        raise ValueError("Dòng đầu phải là: <số job> <số máy>")
+    if len(header) != 2:
+        raise ValueError("Dòng đầu phải là: <số job> <số máy>")
+    n_jobs, n_machines = header
+    body = lines[1:]
+    if len(body) != n_jobs:
+        raise ValueError(f"Khai báo {n_jobs} job nhưng có {len(body)} dòng dữ liệu job")
+    jobs = []
+    for j, ln in enumerate(body):
+        try:
+            nums = [int(x) for x in ln.split()]
+        except ValueError:
+            raise ValueError(f"Dòng job {j}: chỉ được chứa số nguyên")
+        if len(nums) % 2 != 0 or not nums:
+            raise ValueError(f"Dòng job {j}: phải là các cặp 'máy thời_gian'")
+        jobs.append([(nums[i], nums[i + 1]) for i in range(0, len(nums), 2)])
+    return Instance(name, jobs, n_machines)
+
+
+def instance_to_text(inst: Instance) -> str:
+    out: List[str] = [f"# {inst.name}", "# Mỗi dòng: cặp (máy thời_gian) theo thứ tự công đoạn",
+                      f"{inst.n_jobs} {inst.n_machines}"]
+    for ops in inst.jobs:
+        out.append("  ".join(f"{m} {p}" for m, p in ops))
+    return "\n".join(out) + "\n"
+
+
+def load_instance(path: str) -> Instance:
+    import os
+
+    with open(path, encoding="utf-8") as f:
+        return parse_instance(f.read(), name=os.path.splitext(os.path.basename(path))[0])
+
+
+def save_instance(inst: Instance, path: str) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(instance_to_text(inst))
