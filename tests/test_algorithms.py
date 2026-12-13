@@ -131,6 +131,66 @@ class TestAStar(unittest.TestCase):
             visit(root)
             self.assertEqual(best_completion(root), brute_force_optimum(inst))
 
+    def test_reported_makespan_matches_schedule(self):
+        """Cmax báo ra = Cmax tính lại từ lịch, lịch hợp lệ (cả A* lẫn CSA, kể cả khi A* hết giới hạn)."""
+        for inst in [get_preset("ft06 (6x6, tối ưu 55)"), random_instance(10, 10, 1, 20, seed=1)]:
+            for r in (solve_astar(inst), solve_astar(inst, max_nodes=500), solve_astar(inst, weight=1.5)):
+                self.assertEqual(r.makespan, r.schedule.makespan)
+                self.assertEqual(validate_schedule(inst, r.schedule), [])
+                self.assertLessEqual(r.lower_bound, r.makespan)
+            c = solve_csa(inst, CSAParams(n_crows=10, max_iter=20, seed=3))
+            self.assertEqual(c.makespan, c.schedule.makespan)
+            self.assertEqual(validate_schedule(inst, c.schedule), [])
+        # Hết giới hạn nút -> phải báo CHƯA chứng minh tối ưu (trừ khi lời giải chạm cận dưới)
+        r = solve_astar(random_instance(10, 10, 1, 20, seed=1), max_nodes=500)
+        self.assertFalse(r.optimal)
+        self.assertIn("chưa chứng minh tối ưu", r.status)
+
+    def test_trace_steps(self):
+        inst = get_preset("Ví dụ 3x3")
+        plain = solve_astar(inst)
+        traced = solve_astar(inst, max_trace_steps=5)
+        self.assertEqual(plain.steps, [])
+        self.assertTrue(any(s.startswith("Bước 1:") for s in traced.steps))
+        self.assertTrue(any("DỪNG" in s for s in traced.steps))
+        self.assertEqual(plain.makespan, traced.makespan)  # ghi diễn giải không đổi kết quả
+
+    def test_ft06_known_optimum(self):
+        r = solve_astar(get_preset("ft06 (6x6, tối ưu 55)"))
+        self.assertTrue(r.optimal)
+        self.assertEqual(r.makespan, 55)
+
+    def test_weighted_bound(self):
+        inst = random_instance(6, 4, 1, 20, seed=11)
+        opt = solve_astar(inst).makespan
+        for w in (1.2, 1.5, 2.0):
+            r = solve_astar(inst, weight=w)
+            self.assertLessEqual(r.makespan, w * opt + 1e-9)
+            self.assertGreaterEqual(r.makespan, opt)
+            self.assertLessEqual(r.lower_bound, opt)
+
+    def test_weighted_bound_many_instances(self):
+        """Weighted A* (w > 1): Cmax <= w * tối ưu, cận dưới báo ra không vượt quá tối ưu,
+        và nếu báo 'tối ưu' thì phải đúng là tối ưu (kiểm tra nhánh LB >= UB khi w > 1)."""
+        for nj, nm in [(4, 3), (5, 4), (6, 3)]:
+            for s in range(15):
+                inst = random_instance(nj, nm, 1, 10, seed=s)
+                opt = solve_astar(inst).makespan
+                for w in (1.3, 1.5, 2.0):
+                    r = solve_astar(inst, weight=w)
+                    self.assertLessEqual(r.makespan, w * opt + 1e-9, f"{inst.name} w={w}")
+                    self.assertLessEqual(r.lower_bound, opt, f"{inst.name} w={w}")
+                    if r.optimal:
+                        self.assertEqual(r.makespan, opt, f"{inst.name} w={w}")
+
+    def test_node_limit_returns_valid(self):
+        inst = random_instance(10, 10, 1, 20, seed=1)
+        r = solve_astar(inst, max_nodes=2000)
+        self.assertIsNotNone(r.schedule)
+        self.assertEqual(validate_schedule(inst, r.schedule), [])
+        self.assertLessEqual(r.lower_bound, r.makespan)
+        self.assertGreaterEqual(r.lower_bound, trivial_lower_bound(inst))
+
 
 if __name__ == "__main__":
     unittest.main()
