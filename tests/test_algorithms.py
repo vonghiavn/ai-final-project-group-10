@@ -66,5 +66,71 @@ class TestProblem(unittest.TestCase):
             parse_instance("1 2\n0 0\n")  # thời gian = 0
 
 
+class TestAStar(unittest.TestCase):
+    def test_against_brute_force(self):
+        cases = [get_preset("Ví dụ 3x3")] + [random_instance(3, 3, 1, 9, seed=s) for s in range(6)] \
+                + [random_instance(4, 2, 1, 9, seed=s) for s in range(4)]
+        for inst in cases:
+            opt = brute_force_optimum(inst)
+            for ub in (True, False):
+                r = solve_astar(inst, use_upper_bound=ub)
+                self.assertTrue(r.optimal, inst.name)
+                self.assertEqual(r.makespan, opt, f"{inst.name} UB={ub}")
+                self.assertEqual(validate_schedule(inst, r.schedule), [])
+
+    def test_all_heuristics_admissible(self):
+        """Mọi heuristic đều admissible -> đều cho đúng tối ưu; heuristic mạnh mở rộng ít nút hơn h=0."""
+        from scheduling.astar import HEURISTICS
+        for inst in [get_preset("Ví dụ 3x3"), random_instance(3, 3, 1, 9, seed=2),
+                     random_instance(3, 3, 1, 9, seed=5)]:
+            opt = brute_force_optimum(inst)
+            nodes = {}
+            for h in HEURISTICS:
+                r = solve_astar(inst, use_upper_bound=False, heuristic=h)
+                self.assertTrue(r.optimal, f"{inst.name} {h}")
+                self.assertEqual(r.makespan, opt, f"{inst.name} {h}")
+                nodes[h] = r.nodes_expanded
+            self.assertLessEqual(nodes["combined"], nodes["zero"])
+
+    def test_heuristic_admissible_every_node(self):
+        """Kiểm chứng TRỰC TIẾP định nghĩa admissible: tại MỌI nút n trong cây tìm kiếm (bài nhỏ),
+        LB(n) <= Cmax tốt nhất có thể đạt được khi hoàn thiện lịch từ n (tính chính xác bằng duyệt hết).
+        Đồng thời g(n) <= LB(n), tức h(n) = LB(n) - g(n) >= 0."""
+        from scheduling.astar import HEURISTICS, Node, conflict_set, lower_bound, make_child
+        for inst in [random_instance(3, 3, 1, 9, seed=s) for s in range(4)] + \
+                    [random_instance(4, 3, 1, 9, seed=s) for s in range(2)] + [get_preset("Ví dụ 3x3")]:
+            n_ops = inst.n_operations
+            memo = {}
+
+            def best_completion(node):
+                key = node.key()
+                if key not in memo:
+                    if node.depth == n_ops:
+                        memo[key] = node.g
+                    else:
+                        memo[key] = min(best_completion(make_child(node, *c)) for c in conflict_set(inst, node))
+                return memo[key]
+
+            seen = set()
+
+            def visit(node):
+                if node.key() in seen:  # trạng thái trùng: LB chỉ phụ thuộc trạng thái -> không cần xét lại
+                    return
+                seen.add(node.key())
+                best = best_completion(node)
+                for h in HEURISTICS:
+                    lb = lower_bound(inst, node, h)
+                    self.assertLessEqual(lb, best, f"{inst.name} heuristic={h}: LB vượt quá giá trị thật")
+                    self.assertGreaterEqual(lb, node.g)
+                if node.depth < n_ops:
+                    for c in conflict_set(inst, node):
+                        visit(make_child(node, *c))
+
+            root = Node(tuple([0] * inst.n_jobs), tuple([0] * inst.n_jobs), tuple([0] * inst.n_machines),
+                        0, 0, None, None)
+            visit(root)
+            self.assertEqual(best_completion(root), brute_force_optimum(inst))
+
+
 if __name__ == "__main__":
     unittest.main()
