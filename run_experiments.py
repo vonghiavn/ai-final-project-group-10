@@ -22,9 +22,27 @@ from scheduling.instances import benchmark_set, random_instance  # noqa: E402
 from scheduling.visualize import plot_compare_bars, plot_convergence, plot_gantt  # noqa: E402
 
 
+def experiment_parameters(out_dir: str, quick: bool) -> None:
+    """Thực nghiệm phụ: ảnh hưởng của tham số AP và fl lên CSA (dùng cho phần phân tích)."""
+    inst = random_instance(10, 10, 1, 20, seed=1)
+    runs = 2 if quick else 5
+    lines = ["Ảnh hưởng tham số CSA trên " + inst.name, f"{'fl':>5}{'AP':>6}{'best':>7}{'mean':>8}"]
+    for fl in (0.5, 1.0, 1.5, 2.0, 2.5):
+        for ap in (0.01, 0.05, 0.1, 0.2, 0.4):
+            ms = [solve_csa(inst, CSAParams(fl=fl, ap=ap, seed=s, max_iter=150 if quick else 300)).makespan
+                  for s in range(runs)]
+            lines.append(f"{fl:>5}{ap:>6}{min(ms):>7}{sum(ms) / len(ms):>8.1f}")
+            print(lines[-1], flush=True)
+    with open(os.path.join(out_dir, "csa_parameters.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--params", action="store_true", help="chạy thêm thực nghiệm tham số CSA")
+    ap.add_argument("--no-main", action="store_true",
+                    help="bỏ qua so sánh chính (chỉ chạy các thực nghiệm phụ --seeds/--params/--heuristics)")
     # Mặc định ghi vào results/ CẠNH file này (chạy từ thư mục nào cũng đúng chỗ)
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results"))
     args = ap.parse_args()
@@ -32,6 +50,11 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     os.makedirs(args.out, exist_ok=True)
 
+    if args.no_main:
+        if args.params:
+            experiment_parameters(args.out, args.quick)
+        print(f"\nĐã lưu kết quả vào thư mục: {os.path.abspath(args.out)}")
+        return
 
     a_cfg = AStarConfig(weight=1.0, max_nodes=300_000, time_limit=30.0)
     c_params = CSAParams(n_crows=30, max_iter=150 if args.quick else 300, seed=0)
@@ -62,6 +85,8 @@ def main():
         fig.savefig(os.path.join(args.out, f"{i + 1:02d}_{inst_name}.png"), dpi=120)
         plt.close(fig)
 
+    if args.params:
+        experiment_parameters(args.out, args.quick)
     print(f"\nĐã lưu kết quả vào thư mục: {os.path.abspath(args.out)}")
 
 
