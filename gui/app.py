@@ -132,3 +132,255 @@ XEM THUẬT TOÁN CHẠY TỪNG BƯỚC
     dòng 1: <số job> <số máy>
     mỗi dòng sau: các cặp "máy thời_gian" theo thứ tự công đoạn của job (máy đánh số từ 0)
 """
+
+
+class App(tk.Tk):
+    def __init__(self) -> None:
+        _enable_crisp_text()  # phải gọi TRƯỚC khi tạo cửa sổ Tk
+        super().__init__()
+        self.title(APP_TITLE)
+        # Hệ số co giãn theo DPI: mọi kích thước tính bằng pixel đều nhân với hệ số này (qua self._px)
+        self._scale = max(1.0, self.winfo_fpixels("1i") / 96.0)
+        px = self._px
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{min(px(1280), sw - px(40))}x{min(px(820), sh - px(80))}+{px(10)}+{px(10)}")
+        self.minsize(min(px(1000), sw - px(40)), min(px(640), sh - px(80)))
+        try:
+            self.state("zoomed")  # Windows: mở toàn màn hình
+        except tk.TclError:
+            pass
+
+        self.instance: Instance = get_preset("ft06 (6x6, tối ưu 55)")
+        self.astar_result = None
+        self.csa_result = None
+        self.compare_rows: list = []
+
+        self._queue: queue.Queue = queue.Queue()
+        self._stop = threading.Event()
+        self._busy = False
+        # CHỐNG TREO GIAO DIỆN: thuật toán chạy ở luồng nền nhưng vẫn dùng chung khóa GIL của Python
+        # với luồng giao diện. Mặc định Python chỉ đổi lượt mỗi 5 ms; đo thực tế khi A* chạy bài 20x10
+        # giao diện bị đứng 12-14 giây. Giảm xuống 0.5 ms + cho thuật toán chủ động nhường (xem
+        # _should_stop) thì giao diện phản hồi bình thường (trễ ~0.1 s), thuật toán chậm đi không đáng kể.
+        sys.setswitchinterval(0.0005)
+        self._last_yield = 0.0
+
+        self._build_style()
+        self._build_header()
+        # Thanh trạng thái phải pack TRƯỚC Notebook: Notebook có expand=True sẽ chiếm hết chỗ,
+        # nếu pack sau thì thanh trạng thái bị che mất khi cửa sổ nhỏ.
+        self.status = tk.StringVar(value="Sẵn sàng.")
+        self._build_status_bar()
+        self.nb = ttk.Notebook(self)
+        self.nb.pack(fill="both", expand=True, padx=px(12), pady=(px(8), px(6)))
+        self._build_tab_data()
+        self._build_tab_astar()
+        self._build_tab_csa()
+        self._build_tab_compare()
+        self._build_tab_intro()
+
+        self._load_instance(self.instance)
+        self.after(100, self._poll_queue)
+
+    # ------------------------------------------------------------------ UI chung
+    def _px(self, n: float) -> int:
+        """Đổi kích thước thiết kế (pixel ở 100%) sang pixel thật theo DPI màn hình."""
+        return int(round(n * self._scale))
+
+    def _build_style(self) -> None:
+        T, px = THEME, self._px
+        self.configure(background=T["bg"])
+        families = set(tkfont.families(self))
+        self._mono = "Cascadia Mono" if "Cascadia Mono" in families else "Consolas"
+        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+            try:
+                tkfont.nametofont(name, root=self).configure(family=UI_FONT, size=10)
+            except tk.TclError:
+                pass
+        # Danh sách thả xuống của Combobox (là widget tk thường, phải đặt qua option database)
+        self.option_add("*TCombobox*Listbox.background", T["surface"])
+        self.option_add("*TCombobox*Listbox.foreground", T["text"])
+        self.option_add("*TCombobox*Listbox.selectBackground", T["select"])
+        self.option_add("*TCombobox*Listbox.selectForeground", T["navy"])
+        self.option_add("*TCombobox*Listbox.font", (UI_FONT, 10))
+
+        st = ttk.Style(self)
+        try:
+            st.theme_use("clam")
+        except tk.TclError:
+            pass
+        st.configure(".", background=T["surface"], foreground=T["text"], font=(UI_FONT, 10),
+                     bordercolor=T["border"], lightcolor=T["surface"], darkcolor=T["surface"],
+                     troughcolor=T["soft"], focuscolor=T["teal"], selectbackground=T["select"],
+                     selectforeground=T["navy"], insertcolor=T["navy"])
+        # --- Khung / nhãn
+        st.configure("TFrame", background=T["surface"])
+        st.configure("Card.TFrame", background=T["surface"], bordercolor=T["border"], relief="solid",
+                     borderwidth=1)
+        st.configure("TLabel", background=T["surface"], foreground=T["text"])
+        st.configure("Sub.TLabel", font=(UI_FONT, 9), foreground=T["muted"])
+        st.configure("Section.TLabel", font=(UI_FONT, 10, "bold"), foreground=T["navy"])
+        st.configure("Info.TLabel", font=(UI_FONT, 10), foreground=T["navy2"])
+        st.configure("TLabelframe", background=T["surface"], bordercolor=T["border"], relief="solid",
+                     borderwidth=1, padding=(px(8), px(4), px(8), px(6)))
+        st.configure("TLabelframe.Label", background=T["surface"], foreground=T["navy"],
+                     font=(UI_FONT, 10, "bold"))
+        # --- Tab
+        st.configure("TNotebook", background=T["bg"], borderwidth=0, bordercolor=T["border"],
+                     lightcolor=T["surface"], darkcolor=T["border"], tabmargins=(0, 0, 0, 0))
+        st.configure("TNotebook.Tab", background=T["tab"], foreground="#475569", font=(UI_FONT, 10),
+                     padding=(px(16), px(6)), bordercolor=T["border"], lightcolor=T["tab"], darkcolor=T["tab"])
+        st.map("TNotebook.Tab",
+               background=[("selected", T["surface"]), ("active", T["tab_hover"])],
+               foreground=[("selected", T["navy"]), ("active", T["navy"])],
+               lightcolor=[("selected", T["teal"])],
+               font=[("selected", (UI_FONT, 10, "bold"))])
+
+        # --- Nút bấm: mặc định (nhạt), Run (xanh dương), Accent (xanh ngọc), Stop (viền đỏ nhạt)
+        def button(name, bg, fg, hover, press, border, bold=False):
+            st.configure(name, background=bg, foreground=fg, bordercolor=border, lightcolor=bg, darkcolor=bg,
+                         focuscolor=fg, focusthickness=0, relief="flat", anchor="center",
+                         padding=(px(12), px(6)), font=(UI_FONT, 10, "bold" if bold else "normal"))
+            st.map(name,
+                   background=[("disabled", T["disabled_bg"]), ("pressed", press), ("active", hover)],
+                   foreground=[("disabled", T["disabled_fg"])],
+                   lightcolor=[("disabled", T["disabled_bg"]), ("pressed", press), ("active", hover)],
+                   darkcolor=[("disabled", T["disabled_bg"]), ("pressed", press), ("active", hover)],
+                   bordercolor=[("disabled", T["disabled_bg"]), ("focus", T["teal"])])
+
+        button("TButton", T["btn"], T["navy"], T["btn_hover"], T["btn_press"], T["field_border"])
+        button("Run.TButton", T["blue"], "white", T["blue_dark"], T["blue_press"], T["blue"], bold=True)
+        button("Accent.TButton", T["teal_btn"], "white", T["teal_btn_hover"], T["teal_btn_press"], T["teal_btn"],
+               bold=True)
+        button("Stop.TButton", T["danger_bg"], T["danger"], T["danger_hover"], T["danger_press"],
+               T["danger_border"], bold=True)
+        # --- Ô nhập
+        for name in ("TEntry", "TCombobox"):
+            st.configure(name, fieldbackground="white", foreground=T["text"], bordercolor=T["field_border"],
+                         lightcolor="white", darkcolor="white", padding=(px(6), px(3)), insertcolor=T["navy"],
+                         arrowcolor=T["navy"], background=T["btn"])
+            st.map(name, bordercolor=[("focus", T["teal"])], lightcolor=[("focus", T["teal"])],
+                   fieldbackground=[("readonly", "white"), ("disabled", T["soft"])],
+                   selectbackground=[("readonly", "white")], selectforeground=[("readonly", T["text"])],
+                   background=[("active", T["btn_hover"])])
+        for name in ("TCheckbutton", "TRadiobutton"):
+            st.configure(name, background=T["surface"], foreground=T["text"], indicatorbackground="white",
+                         indicatorforeground="white", upperbordercolor="#94A3B8", lowerbordercolor="#94A3B8",
+                         indicatormargin=(0, 0, px(6), 0), focuscolor=T["surface"], padding=(px(2), px(3)))
+            st.map(name, background=[("active", T["surface"])],
+                   indicatorbackground=[("selected", T["teal"]), ("active", T["soft"])],
+                   upperbordercolor=[("selected", T["teal"]), ("active", T["teal"])],
+                   lowerbordercolor=[("selected", T["teal"]), ("active", T["teal"])])
+        # --- Bảng
+        st.configure("Treeview", background=T["surface"], fieldbackground=T["surface"], foreground=T["text"],
+                     rowheight=px(25), font=(UI_FONT, 10), bordercolor=T["border"],
+                     lightcolor=T["border"], darkcolor=T["border"], borderwidth=1)
+        st.map("Treeview", background=[("selected", T["select"])], foreground=[("selected", T["navy"])])
+        st.configure("Treeview.Heading", background=T["navy"], foreground="white", font=(UI_FONT, 10, "bold"),
+                     relief="flat", padding=(px(6), px(5)), bordercolor=T["navy2"],
+                     lightcolor=T["navy"], darkcolor=T["navy"])
+        st.map("Treeview.Heading", background=[("active", T["navy2"])],
+               lightcolor=[("active", T["navy2"])], darkcolor=[("active", T["navy2"])])
+        # --- Thanh tiến trình, thanh cuộn
+        st.configure("Horizontal.TProgressbar", background=T["teal"], troughcolor="#E2E8F0",
+                     bordercolor="#E2E8F0", lightcolor=T["teal"], darkcolor=T["teal"], thickness=px(10))
+        st.configure("TScrollbar", background=T["btn"], troughcolor=T["soft"], bordercolor=T["border"],
+                     lightcolor=T["btn"], darkcolor=T["btn"], arrowcolor=T["navy"], gripcount=0)
+        st.map("TScrollbar", background=[("active", T["btn_hover"])])
+
+    def _build_header(self) -> None:
+        T, px = THEME, self._px
+        bar = tk.Frame(self, bg=T["navy"])
+        bar.pack(fill="x")
+        inner = tk.Frame(bar, bg=T["navy"])
+        inner.pack(fill="x", padx=px(18), pady=(px(8), px(7)))
+        tk.Frame(inner, bg=T["teal"], width=px(5)).pack(side="left", fill="y", padx=(0, px(12)))
+        texts = tk.Frame(inner, bg=T["navy"])
+        texts.pack(side="left", fill="x", expand=True)
+        title = tk.Label(texts, text=APP_TITLE, bg=T["navy"], fg="white", font=(UI_FONT, 14, "bold"),
+                         justify="left", anchor="w")
+        title.pack(fill="x")
+        self._autowrap(title)  # tiêu đề dài: tự xuống dòng thay vì bị cắt
+        self.inst_label = tk.StringVar()
+        tk.Label(texts, textvariable=self.inst_label, bg=T["navy"], fg=T["teal_soft"], font=(UI_FONT, 10),
+                 anchor="w").pack(fill="x", pady=(px(2), 0))
+        tk.Frame(self, bg=T["teal"], height=px(3)).pack(fill="x")
+
+    def _build_status_bar(self) -> None:
+        T, px = THEME, self._px
+        sb = tk.Frame(self, bg=T["status"])
+        sb.pack(fill="x", side="bottom")
+        tk.Frame(sb, bg=T["border"], height=1).pack(fill="x", side="top")
+        self._status_dot = tk.Label(sb, text="●", bg=T["status"], fg=T["teal"], font=(UI_FONT, 10))
+        self._status_dot.pack(side="left", padx=(px(12), px(4)), pady=px(3))
+        tk.Label(sb, textvariable=self.status, bg=T["status"], fg="#334155", font=(UI_FONT, 9),
+                 anchor="w").pack(side="left", fill="x", expand=True)
+
+    @staticmethod
+    def _autowrap(label, margin: int = 4) -> None:
+        """Nhãn tự xuống dòng theo bề rộng hiện có (không đổi nội dung chữ)."""
+        label.bind("<Configure>", lambda e: label.configure(wraplength=max(e.width - margin, 100)))
+
+    def _style_text(self, txt: tk.Text) -> None:
+        """Kiểu chung cho các ô văn bản: nền trắng, viền mảnh, viền xanh ngọc khi đang gõ."""
+        T, px = THEME, self._px
+        txt.configure(background="white", foreground=T["text"], relief="flat", borderwidth=0,
+                      highlightthickness=1, highlightbackground=T["border"], highlightcolor=T["teal"],
+                      insertbackground=T["navy"], selectbackground="#BFDBFE", selectforeground=T["navy"],
+                      padx=px(8), pady=px(6))
+
+    @staticmethod
+    def _style_toolbar(tb) -> None:
+        """Thanh công cụ của matplotlib (phóng to, lưu hình...): nền trắng cho đồng bộ."""
+        tb.configure(background=THEME["surface"])
+        for w in tb.winfo_children():
+            for opt, val in (("background", THEME["surface"]), ("activebackground", THEME["btn_hover"]),
+                             ("selectcolor", THEME["select"]), ("foreground", THEME["muted"])):
+                try:
+                    w.configure(**{opt: val})
+                except tk.TclError:
+                    pass
+
+    def _entry(self, parent, label: str, var: tk.Variable, row: int, width: int = 10, tip: str = "") -> None:
+        px = self._px
+        ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=px(4), pady=px(3))
+        ttk.Entry(parent, textvariable=var, width=width).grid(row=row, column=1, sticky="w", padx=px(4),
+                                                             pady=px(3))
+        if tip:
+            ttk.Label(parent, text=tip, style="Sub.TLabel").grid(row=row, column=2, sticky="w")
+
+    def _make_figure(self, parent, nrows: int = 1, height_ratios=None):
+        fig = Figure(figsize=(7, 4), dpi=100)
+        if nrows == 1:
+            axes = [fig.add_subplot(111)]
+        else:
+            gs = fig.add_gridspec(nrows, 1, height_ratios=height_ratios)
+            axes = [fig.add_subplot(gs[i]) for i in range(nrows)]
+        canvas = FigureCanvasTkAgg(fig, master=parent)
+        toolbar = NavigationToolbar2Tk(canvas, parent, pack_toolbar=False)
+        toolbar.update()
+        self._style_toolbar(toolbar)
+        toolbar.pack(side="bottom", fill="x")
+        canvas.get_tk_widget().configure(highlightthickness=0)
+        canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._auto_relayout(fig, canvas)
+        return fig, axes, canvas
+
+    def _auto_relayout(self, fig, canvas) -> None:
+        """Khi đổi cỡ cửa sổ: căn lại lề biểu đồ (tight_layout) để nhãn trục / tiêu đề không bị cắt.
+        Chỉ vẽ lại phần trình bày, dữ liệu biểu đồ giữ nguyên."""
+        pending = {"id": None}
+
+        def relayout():
+            pending["id"] = None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # cửa sổ quá nhỏ: giữ bố cục cũ, không báo lỗi
+                fig.tight_layout()
+            canvas.draw_idle()
+
+        def on_resize(_event):
+            if pending["id"] is not None:
+                self.after_cancel(pending["id"])
+            pending["id"] = self.after(150, relayout)  # đợi kéo xong mới căn, tránh vẽ lại liên tục
+
+        canvas.get_tk_widget().bind("<Configure>", on_resize, add="+")
