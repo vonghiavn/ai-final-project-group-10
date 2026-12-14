@@ -48,6 +48,19 @@ def main():
     fig.savefig(os.path.join(args.out, "compare_bars.png"), dpi=150)
     plt.close(fig)
 
+    for i, r in enumerate(rows):
+        a, c = r["_astar"], r["_csa_best"]
+        inst_name = r["instance_short"].replace("/", "_").replace(" ", "_")
+        fig, axes = plt.subplots(3, 1, figsize=(11, 11))
+        plot_gantt(axes[0], r["_instance"], a.schedule, f"A* - Cmax = {a.makespan}"
+                   + (" (tối ưu)" if a.optimal else " (chưa chứng minh tối ưu)"))
+        plot_gantt(axes[1], r["_instance"], c.schedule, f"CSA - Cmax = {c.makespan}")
+        plot_convergence(axes[2], [x.history_best for x in r["_csa"]], None, a.makespan,
+                         "A*" + (" tối ưu" if a.optimal else ""),
+                         f"Hội tụ CSA ({r['csa_runs']} lần chạy) - {r['instance']}")
+        fig.tight_layout()
+        fig.savefig(os.path.join(args.out, f"{i + 1:02d}_{inst_name}.png"), dpi=120)
+        plt.close(fig)
 
     print(f"\nĐã lưu kết quả vào thư mục: {os.path.abspath(args.out)}")
 
