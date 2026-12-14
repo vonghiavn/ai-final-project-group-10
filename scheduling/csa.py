@@ -1,0 +1,68 @@
+"""
+Thuật toán tìm kiếm Quạ - Crow Search Algorithm (CSA) cho JSSP - cài đặt từ đầu.
+Tài liệu gốc: A. Askarzadeh, "A novel metaheuristic method for solving constrained
+engineering optimization problems: Crow search algorithm", Computers & Structures, 2016.
+
+1) Ý TƯỞNG SINH HỌC
+   - Quạ giấu thức ăn ở một chỗ và NHỚ vị trí đó (memory).
+   - Quạ hay bám theo con khác để ăn trộm thức ăn.
+   - Nếu con bị theo dõi PHÁT HIỆN (xác suất AP), nó bay đi chỗ khác để đánh lừa.
+
+2) CÔNG THỨC CẬP NHẬT (với mỗi quạ i, chọn ngẫu nhiên quạ j để bám theo)
+       nếu rand >= AP:  x_i(t+1) = x_i(t) + r_i * fl * (m_j(t) - x_i(t))
+       ngược lại:       x_i(t+1) = một vị trí ngẫu nhiên
+       nếu f(x_i(t+1)) tốt hơn f(m_i):  m_i = x_i(t+1)
+   - fl (flight length): độ dài bước bay. fl nhỏ -> tìm kiếm cục bộ, fl lớn (>1) -> toàn cục.
+   - AP (awareness probability): cân bằng khai thác (AP nhỏ) và khám phá (AP lớn).
+   - HAI ĐIỀU CHỈNH CỦA NHÓM so với bài báo gốc:
+       (a) Bài gốc: r_i là MỘT số ngẫu nhiên trong [0,1] cho mỗi quạ.
+           Ở đây (mặc định): r_i là VECTOR, mỗi chiều một số ngẫu nhiên riêng (per_dim_random=True);
+           đặt per_dim_random=False để quay về đúng bản gốc. Thử trên R10x10, 10 lần chạy:
+           vector -> Cmax TB 175.8, một số -> Cmax TB 182.5.
+       (b) Bài gốc: nếu vị trí mới ra ngoài miền thì giữ vị trí cũ.
+           Ở đây: kẹp (clip) vị trí mới về [0,1] để luôn hợp lệ với mã hóa Random-Key.
+
+3) BIỂU DIỄN LỜI GIẢI CHO JSSP (Random-Key)
+   - CSA làm việc trên không gian LIÊN TỤC, còn lịch là RỜI RẠC.
+   - Mỗi quạ là vector x thuộc [0,1]^D, D = tổng số công đoạn.
+   - Giải mã: sắp xếp x tăng dần -> lấy hoán vị chỉ số -> ánh xạ sang dãy job có lặp
+         base = [0,0,0, 1,1,1, 2,2,2]  (job j lặp len(job j) lần)
+         seq  = base[argsort(x)]
+     rồi dùng decode_operation_sequence() để xếp lịch (chèn vào khe trống sớm nhất).
+   - Hàm mục tiêu (fitness) = makespan của lịch giải mã được (càng nhỏ càng tốt).
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Callable, List, Optional
+
+import numpy as np
+
+from .problem import Instance, Schedule, decode_operation_sequence
+
+
+@dataclass
+class CSAParams:
+    n_crows: int = 30  # kích thước đàn (N)
+    max_iter: int = 300  # số vòng lặp tối đa
+    fl: float = 1.5  # độ dài bước bay (flight length)
+    ap: float = 0.05  # xác suất nhận biết (awareness probability)
+    seed: Optional[int] = None
+    insertion: bool = True  # giải mã có chèn khe trống (active) hay không (semi-active)
+    per_dim_random: bool = True  # r_i là vector ngẫu nhiên theo từng chiều (True) hay 1 số (False)
+    time_limit: float = 120.0
+    trace_iters: int = 0  # > 0: ghi diễn giải chi tiết của bấy nhiêu vòng lặp đầu (res.steps)
+
+    def validate(self) -> None:
+        if self.n_crows < 2:
+            raise ValueError("Số quạ phải >= 2")
+        if self.max_iter < 1:
+            raise ValueError("Số vòng lặp phải >= 1")
+        if self.fl <= 0:
+            raise ValueError("fl phải > 0")
+        if not (0.0 <= self.ap <= 1.0):
+            raise ValueError("AP phải nằm trong [0, 1]")
+        if self.trace_iters < 0:
+            raise ValueError("Số vòng ghi diễn giải phải >= 0")
