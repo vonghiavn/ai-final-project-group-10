@@ -66,3 +66,18 @@ class CSAParams:
             raise ValueError("AP phải nằm trong [0, 1]")
         if self.trace_iters < 0:
             raise ValueError("Số vòng ghi diễn giải phải >= 0")
+
+
+@dataclass
+class CSAResult:
+    schedule: Schedule
+    makespan: int
+    best_keys: np.ndarray
+    history_best: List[int] = field(default_factory=list)  # makespan tốt nhất theo vòng lặp
+    history_mean: List[float] = field(default_factory=list)  # trung bình bộ nhớ đàn
+    iter_found: int = 0  # vòng lặp tìm ra lời giải tốt nhất
+    evaluations: int = 0
+    iterations: int = 0
+    time_sec: float = 0.0
+    status: str = ""
+    steps: List[str] = field(default_factory=list)  # diễn giải từng bước (nếu bật ghi)
