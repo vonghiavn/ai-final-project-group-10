@@ -384,3 +384,153 @@ class App(tk.Tk):
             pending["id"] = self.after(150, relayout)  # đợi kéo xong mới căn, tránh vẽ lại liên tục
 
         canvas.get_tk_widget().bind("<Configure>", on_resize, add="+")
+
+
+    # ------------------------------------------------------------------ Tab 1: Dữ liệu
+    def _build_tab_data(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(4))
+        self.nb.add(tab, text=" 1. Dữ liệu ")
+        left = ttk.Frame(tab)
+        left.pack(side="left", fill="y", padx=px(8), pady=px(8))
+
+        g1 = ttk.LabelFrame(left, text="Ví dụ có sẵn")
+        g1.pack(fill="x", pady=(0, px(8)))
+        self.preset_var = tk.StringVar(value="ft06 (6x6, tối ưu 55)")
+        ttk.Combobox(g1, textvariable=self.preset_var, values=list(PRESETS), state="readonly",
+                     width=28).pack(padx=px(6), pady=px(4), fill="x")
+        ttk.Button(g1, text="Nạp ví dụ", style="Accent.TButton", command=self._on_load_preset).pack(
+            padx=px(6), pady=(px(2), px(6)), fill="x")
+
+        g2 = ttk.LabelFrame(left, text="Sinh dữ liệu ngẫu nhiên")
+        g2.pack(fill="x", pady=(0, px(8)))
+        self.rand_n = tk.StringVar(value="10")
+        self.rand_m = tk.StringVar(value="5")
+        self.rand_pmin = tk.StringVar(value="1")
+        self.rand_pmax = tk.StringVar(value="20")
+        self.rand_seed = tk.StringVar(value="1")
+        self.rand_full = tk.BooleanVar(value=True)
+        self._entry(g2, "Số công việc (n)", self.rand_n, 0, 6)
+        self._entry(g2, "Số máy (m)", self.rand_m, 1, 6)
+        self._entry(g2, "Thời gian min", self.rand_pmin, 2, 6)
+        self._entry(g2, "Thời gian max", self.rand_pmax, 3, 6)
+        self._entry(g2, "Seed (trống = ngẫu nhiên)", self.rand_seed, 4, 6)
+        ttk.Checkbutton(g2, text="Mỗi job qua đủ m máy (JSSP chuẩn)", variable=self.rand_full).grid(
+            row=5, column=0, columnspan=3, sticky="w", padx=px(4))
+        ttk.Button(g2, text="Sinh ngẫu nhiên", style="Accent.TButton", command=self._on_random).grid(
+            row=6, column=0, columnspan=3, sticky="ew", padx=px(6), pady=px(6))
+
+        g3 = ttk.LabelFrame(left, text="Tệp dữ liệu / chỉnh sửa")
+        g3.pack(fill="x")
+        ttk.Button(g3, text="Mở file...", command=self._on_open).pack(fill="x", padx=px(6), pady=px(3))
+        ttk.Button(g3, text="Lưu file...", command=self._on_save).pack(fill="x", padx=px(6), pady=px(3))
+        ttk.Button(g3, text="Áp dụng dữ liệu đã sửa ➜", style="Accent.TButton", command=self._on_apply_text).pack(
+            fill="x", padx=px(6), pady=(px(3), px(6)))
+
+        right = ttk.Frame(tab)
+        right.pack(side="left", fill="both", expand=True, padx=px(8), pady=px(8))
+        guide = ttk.LabelFrame(right, text="Hướng dẫn sử dụng")
+        guide.pack(fill="x", pady=(0, px(10)))
+        guide_label = ttk.Label(guide, justify="left", text=(
+            "Bước 1. Chọn dữ liệu ở cột trái (ví dụ có sẵn / sinh ngẫu nhiên / mở file / sửa trực tiếp).\n"
+            "Bước 2. Tab '2. Thuật toán A*'  → đặt tham số → bấm ▶ Chạy A*  (lời giải tối ưu, chậm khi bài lớn).\n"
+            "Bước 3. Tab '3. Thuật toán CSA' → đặt tham số → bấm ▶ Chạy CSA (nhanh, gần tối ưu).\n"
+            "Bước 4. Tab '4. So sánh' → chạy cả hai thuật toán trên 1 hoặc nhiều bộ dữ liệu, xem bảng + biểu đồ.\n"
+            "Mỗi lúc chỉ chạy được 1 tác vụ; trạng thái hiện ở thanh dưới cùng cửa sổ."))
+        guide_label.pack(anchor="w", fill="x", padx=px(8), pady=px(4))
+        self._autowrap(guide_label)
+        ttk.Label(right, text="Dữ liệu dạng văn bản (có thể sửa trực tiếp, rồi bấm 'Áp dụng'):",
+                  style="Section.TLabel").pack(anchor="w", pady=(0, px(4)))
+        self.data_text = tk.Text(right, height=12, font=(self._mono, 10), undo=True)
+        self._style_text(self.data_text)
+        self.data_text.pack(fill="x")
+        ttk.Label(right, text="Bảng công việc (Máy(thời gian) theo thứ tự công đoạn):",
+                  style="Section.TLabel").pack(anchor="w", pady=(px(12), px(4)))
+        cols = ("job", "route", "total")
+        self.data_tree = ttk.Treeview(right, columns=cols, show="headings", height=12)
+        for c, t, w in [("job", "Công việc", 80), ("route", "Lộ trình công đoạn", 700), ("total", "Tổng TG", 80)]:
+            anchor = "w" if c == "route" else "center"  # tiêu đề cột căn cùng phía với nội dung
+            self.data_tree.heading(c, text=t, anchor=anchor)
+            self.data_tree.column(c, width=px(w), anchor=anchor)
+        self.data_tree.tag_configure("odd", background=THEME["soft"])
+        self.data_tree.pack(fill="both", expand=True)
+        self.data_info = tk.StringVar()
+        ttk.Label(right, textvariable=self.data_info, style="Info.TLabel").pack(anchor="w", pady=(px(6), 0))
+
+    def _load_instance(self, inst: Instance) -> None:
+        self.instance = inst
+        self.astar_result = None
+        self.csa_result = None
+        self.data_text.delete("1.0", "end")
+        self.data_text.insert("1.0", instance_to_text(inst))
+        self.data_tree.delete(*self.data_tree.get_children())
+        for j, ops in enumerate(inst.jobs):
+            route = "  →  ".join(f"M{m}({p})" for m, p in ops)
+            self.data_tree.insert("", "end", values=(f"J{j}", route, inst.remaining[j][0]),
+                                  tags=("odd",) if j % 2 else ())  # sọc xen kẽ cho dễ đọc
+        loads = inst.machine_loads()
+        self.data_info.set(inst.summary() + "   |   Tải từng máy: "
+                           + ", ".join(f"M{m}={l}" for m, l in enumerate(loads)))
+        self.inst_label.set("Dữ liệu hiện tại: " + inst.summary())
+        if hasattr(self, "astar_fig"):
+            self._draw_astar()
+            self._draw_csa()
+
+    def _data_locked(self) -> bool:
+        """Không cho đổi dữ liệu khi thuật toán đang chạy nền: nếu đổi, kết quả của dữ liệu CŨ
+        sẽ bị hiển thị (Gantt, Cmax) trên dữ liệu MỚI -> sai."""
+        if self._busy:
+            messagebox.showwarning("Đang bận", "Thuật toán đang chạy trên dữ liệu hiện tại.\n"
+                                   "Hãy chờ chạy xong hoặc bấm ■ Dừng rồi mới đổi dữ liệu.")
+            return True
+        return False
+
+    def _on_load_preset(self) -> None:
+        if self._data_locked():
+            return
+        self._load_instance(get_preset(self.preset_var.get()))
+        self.status.set(f"Đã nạp ví dụ: {self.instance.name}")
+
+    def _on_random(self) -> None:
+        if self._data_locked():
+            return
+        try:
+            seed = self.rand_seed.get().strip()
+            inst = random_instance(int(self.rand_n.get()), int(self.rand_m.get()),
+                                   int(self.rand_pmin.get()), int(self.rand_pmax.get()),
+                                   int(seed) if seed else None, self.rand_full.get())
+        except ValueError as e:
+            messagebox.showerror("Lỗi dữ liệu", f"Tham số không hợp lệ:\n{e}")
+            return
+        self._load_instance(inst)
+        self.status.set(f"Đã sinh: {inst.name}")
+
+    def _on_open(self) -> None:
+        if self._data_locked():
+            return
+        path = filedialog.askopenfilename(filetypes=[("Text", "*.txt"), ("Tất cả", "*.*")])
+        if not path:
+            return
+        try:
+            self._load_instance(load_instance(path))
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Lỗi đọc file", str(e))
+            return
+        self.status.set(f"Đã mở: {path}")
+
+    def _on_save(self) -> None:
+        path = filedialog.asksaveasfilename(defaultextension=".txt", filetypes=[("Text", "*.txt")])
+        if path:
+            save_instance(self.instance, path)
+            self.status.set(f"Đã lưu: {path}")
+
+    def _on_apply_text(self) -> None:
+        if self._data_locked():
+            return
+        try:
+            inst = parse_instance(self.data_text.get("1.0", "end"), name="Dữ liệu nhập tay")
+        except ValueError as e:
+            messagebox.showerror("Lỗi dữ liệu", str(e))
+            return
+        self._load_instance(inst)
+        self.status.set("Đã áp dụng dữ liệu nhập tay.")
