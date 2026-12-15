@@ -1017,3 +1017,72 @@ class App(tk.Tk):
                     f"Chờ xong rồi bấm  {button}  hoặc bấm  ■ Dừng  để dừng tác vụ đó.")
         return ("Chưa có lời giải cho dữ liệu hiện tại.\n"
                 f"Đặt tham số ở khung bên trái rồi bấm  {button}  để bắt đầu.")
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        for b in (self.btn_astar, self.btn_heur, self.btn_csa, self.btn_cmp):
+            b.state(["disabled"] if busy else ["!disabled"])
+        self.config(cursor="watch" if busy else "")
+        self._status_dot.configure(fg=THEME["blue"] if busy else THEME["teal"])  # chấm trạng thái: xanh dương = đang chạy
+        # Cập nhật dòng hướng dẫn trong các khung chưa có lời giải
+        if self.astar_result is None:
+            self._draw_astar()
+        if self.csa_result is None:
+            self._draw_csa()
+
+    # ------------------------------------------------------------------ Chạy nền
+    def _should_stop(self) -> bool:
+        """Thuật toán gọi hàm này định kỳ (A*: mỗi 500 nút, CSA: mỗi vòng lặp).
+        Ngoài việc báo có bấm Dừng hay không, cứ ~20 ms nó NGỦ 2 ms để nhả khóa GIL
+        cho luồng giao diện xử lý sự kiện (vẽ lại, bấm nút) -> giao diện không bị treo."""
+        now = time.perf_counter()
+        if now - self._last_yield > 0.02:
+            time.sleep(0.002)
+            self._last_yield = time.perf_counter()
+        return self._stop.is_set()
+
+    def _post(self, fn) -> None:
+        """Gửi một hàm cập nhật giao diện từ luồng nền về luồng chính."""
+        self._queue.put(fn)
+
+    def _run_background(self, job, on_done, msg: str) -> None:
+        if self._busy:
+            messagebox.showwarning("Đang bận", "Một thuật toán đang chạy, hãy chờ hoặc bấm Dừng.")
+            return
+        self._stop.clear()
+        self._set_busy(True)
+        self.status.set(msg + "   (bấm ■ Dừng để hủy)")
+
+        def target():
+            try:
+                res = job()
+                self._post(lambda: self._finish(on_done, res, None))
+            except Exception as e:  # noqa: BLE001 - hiển thị mọi lỗi cho người dùng
+                self._post(lambda e=e: self._finish(on_done, None, e))
+
+        threading.Thread(target=target, daemon=True).start()
+
+    def _finish(self, on_done, res, err) -> None:
+        self._set_busy(False)
+        if err is not None:
+            self.status.set("Lỗi.")
+            messagebox.showerror("Lỗi khi chạy", f"{type(err).__name__}: {err}")
+            return
+        on_done(res)
+        self.status.set("Hoàn thành." if not self._stop.is_set() else "Đã dừng theo yêu cầu.")
+
+    def _poll_queue(self) -> None:
+        try:
+            while True:
+                self._queue.get_nowait()()
+        except queue.Empty:
+            pass
+        self.after(80, self._poll_queue)
+
+
+def main() -> None:
+    App().mainloop()
+
+
+if __name__ == "__main__":
+    main()
