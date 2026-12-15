@@ -89,10 +89,90 @@ def experiment_multi_seed(out_dir: str, quick: bool) -> None:
     print("\n".join(lines[-len(dict.fromkeys(t[0] for t in table)):]))
 
 
+ASTAR_VARIANTS = [
+    # (tên, w, dùng cận trên UB)
+    ("A* thuần", 1.0, False),
+    ("A* + UB", 1.0, True),
+    ("WA* w=1.3", 1.3, True),
+    ("WA* w=1.5", 1.5, True),
+]
+
+
+def experiment_astar_variants(rows, out_dir: str) -> None:
+    """
+    So sánh KỸ CSA với thuật toán bắt buộc A* (theo ghi chú (*) của thầy):
+    chạy nhiều biến thể của chính A* trên cùng bộ dữ liệu, so với CSA.
+    Chỉ tiêu: Cmax, gap% so với cận dưới LB, thời gian, số nút mở rộng.
+    """
+    import csv
+
+    import numpy as np
+
+    from scheduling.astar import solve_astar
+
+    table = []
+    for r in rows:
+        inst, lb = r["_instance"], r["lower_bound"]
+        entry = {"instance": r["instance_short"], "size": r["size"], "LB": lb, "methods": {}}
+        for name, w, ub in ASTAR_VARIANTS:
+            if name == "A* + UB":
+                a = r["_astar"]  # đã chạy ở phần so sánh chính (cùng cấu hình)
+            else:
+                print(f"  {r['instance']}: {name} ...", flush=True)
+                a = solve_astar(inst, weight=w, max_nodes=300_000, time_limit=30.0, use_upper_bound=ub)
+            lb = max(lb, a.lower_bound)
+            entry["methods"][name] = (a.makespan, a.time_sec, a.nodes_expanded, a.optimal)
+        entry["methods"]["CSA (TB)"] = (r["csa_mean"], r["csa_time_mean"], None, False)
+        entry["methods"]["CSA (best)"] = (r["csa_best"], r["csa_time_mean"], None, False)
+        entry["LB"] = lb
+        table.append(entry)
+
+    names = [v[0] for v in ASTAR_VARIANTS] + ["CSA (TB)", "CSA (best)"]
+    lines = ["So sánh CSA với các biến thể của A* (giới hạn A*: 300.000 nút / 30 s).",
+             "Ô = Cmax / gap% so với cận dưới LB / thời gian (s); '*' = đã chứng minh tối ưu", ""]
+    head = f"{'Bộ dữ liệu':<18}{'Cỡ':>6}{'LB':>5} | " + " | ".join(f"{n:^20}" for n in names)
+    lines += [head, "-" * len(head)]
+    with open(os.path.join(out_dir, "astar_variants.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        wr = csv.writer(f)
+        wr.writerow(["instance", "size", "LB", "method", "makespan", "gap_percent", "time_s",
+                     "nodes_expanded", "proven_optimal"])
+        for e in table:
+            cells = []
+            for n in names:
+                ms, t, nodes, opt = e["methods"][n]
+                gap = 100.0 * (ms - e["LB"]) / e["LB"]
+                cells.append(f"{ms:>6.1f}{'*' if opt else ' '} {gap:>5.1f}% {t:>5.2f}s")
+                wr.writerow([e["instance"], e["size"], e["LB"], n, round(ms, 2), round(gap, 2),
+                             round(t, 3), nodes if nodes is not None else "", opt])
+            lines.append(f"{e['instance'][:17]:<18}{e['size']:>6}{e['LB']:>5} | " + " | ".join(cells))
+    text = "\n".join(lines)
+    print(text)
+    with open(os.path.join(out_dir, "astar_variants.txt"), "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+
+    # Biểu đồ gap% theo từng phương pháp
+    fig, ax = plt.subplots(figsize=(14, 5))
+    x = np.arange(len(table))
+    wbar = 0.8 / len(names)
+    for k, n in enumerate(names):
+        gaps = [100.0 * (e["methods"][n][0] - e["LB"]) / e["LB"] for e in table]
+        ax.bar(x - 0.4 + wbar * (k + 0.5), gaps, wbar, label=n)
+    ax.set_xticks(x)
+    ax.set_xticklabels([e["instance"] for e in table], rotation=20, fontsize=8)
+    ax.set_ylabel("Gap % so với cận dưới (0 = tối ưu)")
+    ax.set_title("So sánh CSA với các biến thể của A*", fontsize=11)
+    ax.legend(fontsize=8, ncol=3)
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "astar_variants.png"), dpi=150)
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--params", action="store_true", help="chạy thêm thực nghiệm tham số CSA")
+    ap.add_argument("--variants", action="store_true", help="so sánh CSA với các biến thể của A*")
     ap.add_argument("--seeds", action="store_true", help="kiểm tra độ vững: thêm nhiều bài ngẫu nhiên (seed 2-4)")
     ap.add_argument("--no-main", action="store_true",
                     help="bỏ qua so sánh chính (chỉ chạy các thực nghiệm phụ --seeds/--params/--heuristics)")
@@ -104,6 +184,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     if args.no_main:
+        if args.variants:
+            ap.error("--variants cần kết quả so sánh chính, không dùng chung với --no-main")
         if args.params:
             experiment_parameters(args.out, args.quick)
         if args.seeds:
@@ -140,6 +222,8 @@ def main():
         fig.savefig(os.path.join(args.out, f"{i + 1:02d}_{inst_name}.png"), dpi=120)
         plt.close(fig)
 
+    if args.variants:
+        experiment_astar_variants(rows, args.out)
     if args.params:
         experiment_parameters(args.out, args.quick)
     if args.seeds:
