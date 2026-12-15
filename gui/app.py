@@ -741,3 +741,135 @@ class App(tk.Tk):
                    placeholder=self._hint("▶ Chạy A*"))
         self.astar_fig.tight_layout()
         self.astar_canvas.draw_idle()
+
+    # ------------------------------------------------------------------ Tab 3: CSA
+    def _build_tab_csa(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(4))
+        self.nb.add(tab, text=" 3. Thuật toán CSA ")
+        left = ttk.Frame(tab, width=px(360))
+        left.pack(side="left", fill="y", padx=px(8), pady=px(8))
+        left.pack_propagate(False)
+
+        g = ttk.LabelFrame(left, text="Tham số CSA")
+        g.pack(fill="x")
+        d = CSAParams()
+        self.c_n = tk.StringVar(value=str(d.n_crows))
+        self.c_iter = tk.StringVar(value=str(d.max_iter))
+        self.c_fl = tk.StringVar(value=str(d.fl))
+        self.c_ap = tk.StringVar(value=str(d.ap))
+        self.c_seed = tk.StringVar(value="0")
+        self.c_time = tk.StringVar(value="120")
+        self.c_ins = tk.BooleanVar(value=True)
+        self._entry(g, "Số quạ (N)", self.c_n, 0, 9)
+        self._entry(g, "Số vòng lặp", self.c_iter, 1, 9)
+        self._entry(g, "Độ dài bay fl", self.c_fl, 2, 9, "0.5 - 2.5")
+        self._entry(g, "Xác suất AP", self.c_ap, 3, 9, "0 - 1")
+        self._entry(g, "Seed (trống = ngẫu nhiên)", self.c_seed, 4, 9)
+        self._entry(g, "Thời gian tối đa (s)", self.c_time, 5, 9)
+        ttk.Checkbutton(g, text="Giải mã chèn khe trống (active)", variable=self.c_ins).grid(
+            row=6, column=0, columnspan=3, sticky="w", padx=px(4), pady=px(2))
+        self.c_trace = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text=f"Ghi diễn giải các vòng đầu ({TRACE_ITERS} vòng)",
+                        variable=self.c_trace).grid(row=7, column=0, columnspan=3, sticky="w", padx=px(4),
+                                                    pady=px(2))
+
+        bf = ttk.Frame(left)
+        bf.pack(fill="x", pady=(px(10), px(4)))
+        self.btn_csa = ttk.Button(bf, text="▶ Chạy CSA", style="Run.TButton", command=self._on_run_csa)
+        self.btn_csa.pack(
+            side="left", expand=True, fill="x", padx=(0, px(3)))
+        ttk.Button(bf, text="■ Dừng", style="Stop.TButton", command=self._stop.set).pack(side="left", padx=(px(3), 0))
+        ttk.Button(left, text="Xem từng bước",
+                   command=lambda: self._show_steps("CSA", self.csa_result)).pack(fill="x", pady=(0, px(6)))
+        self.c_progress = tk.StringVar(value="")
+        ttk.Label(left, textvariable=self.c_progress, style="Sub.TLabel", wraplength=px(340)).pack(anchor="w")
+        self.c_bar = ttk.Progressbar(left, maximum=100)
+        self.c_bar.pack(fill="x", pady=px(4))
+
+        ttk.Label(left, text="Kết quả:", style="Section.TLabel").pack(anchor="w", pady=(px(8), px(4)))
+        self.c_text = tk.Text(left, font=(self._mono, 9), wrap="word")
+        self._style_text(self.c_text)
+        self.c_text.pack(fill="both", expand=True)
+
+        right = ttk.Frame(tab, style="Card.TFrame", padding=px(6))
+        right.pack(side="left", fill="both", expand=True, padx=(px(4), px(8)), pady=px(8))
+        self.csa_fig, (self.csa_gantt_ax, self.csa_conv_ax), self.csa_canvas = self._make_figure(
+            right, 2, [3, 2])
+
+    def _csa_params(self) -> CSAParams:
+        seed = self.c_seed.get().strip()
+        p = CSAParams(n_crows=int(self.c_n.get()), max_iter=int(self.c_iter.get()),
+                      fl=float(self.c_fl.get()), ap=float(self.c_ap.get()),
+                      seed=int(seed) if seed else None, insertion=self.c_ins.get(),
+                      time_limit=float(self.c_time.get()),
+                      trace_iters=TRACE_ITERS if self.c_trace.get() else 0)
+        p.validate()
+        return p
+
+    def _on_run_csa(self) -> None:
+        try:
+            p = self._csa_params()
+        except ValueError as e:
+            messagebox.showerror("Tham số CSA không hợp lệ", str(e))
+            return
+        inst = self.instance
+        self.c_text.delete("1.0", "end")
+        self.c_bar["value"] = 0
+
+        def progress(d):
+            def upd():
+                self.c_progress.set(f"Vòng {d['iter']}/{p.max_iter} | best = {d['best']} | "
+                                    f"TB bộ nhớ = {d['mean']:.1f} | {d['time']:.1f}s")
+                self.c_bar["value"] = 100 * d["iter"] / p.max_iter
+            self._post(upd)
+
+        def done(res):
+            self.csa_result = res
+            self.c_progress.set(res.status)
+            self.c_bar["value"] = 100
+            self._show_csa_text(res, p)
+            self._draw_csa()
+            if res.steps:
+                self._show_steps("CSA", res)
+
+        self._run_background(lambda: solve_csa(inst, p, progress, self._should_stop), done,
+                             f"Đang chạy CSA trên {inst.name} ...")
+
+    def _show_csa_text(self, r, p: CSAParams) -> None:
+        inst = self.instance
+        errs = validate_schedule(inst, r.schedule)
+        lines = [
+            f"Trạng thái        : {r.status}",
+            f"Makespan (Cmax)   : {r.makespan}",
+            f"Tìm thấy ở vòng   : {r.iter_found}",
+            f"Số vòng đã chạy   : {r.iterations}",
+            f"Số lần đánh giá   : {r.evaluations:,} (không tính trùng lặp)",
+            f"Thời gian         : {r.time_sec:.3f} s",
+            f"Tham số           : N={p.n_crows}, fl={p.fl}, AP={p.ap}, seed={p.seed}",
+            f"Kiểm tra lịch     : {'HỢP LỆ' if not errs else '; '.join(errs)}",
+        ]
+        if self.astar_result and self.astar_result.makespan:
+            a = self.astar_result
+            diff = r.makespan - a.makespan
+            lines.append(f"So với A*         : A* = {a.makespan} ({'tối ưu' if a.optimal else 'chưa CM tối ưu'})"
+                         f" → CSA {'bằng' if diff == 0 else ('kém hơn ' + str(diff)) if diff > 0 else ('tốt hơn ' + str(-diff))}")
+        lines += ["", "LỊCH THEO MÁY:", r.schedule.to_text(inst.n_machines)]
+        self.c_text.delete("1.0", "end")
+        self.c_text.insert("1.0", "\n".join(lines))
+
+    def _draw_csa(self) -> None:
+        r = self.csa_result
+        plot_gantt(self.csa_gantt_ax, self.instance, r.schedule if r else None,
+                   "CSA - chưa chạy" if r is None else f"CSA - Cmax = {r.makespan}",
+                   placeholder=self._hint("▶ Chạy CSA"))
+        if r is None:
+            self.csa_conv_ax.clear()
+            self.csa_conv_ax.set_axis_off()
+        else:
+            a = self.astar_result
+            plot_convergence(self.csa_conv_ax, [r.history_best], r.history_mean,
+                             a.makespan if a and a.makespan else None,
+                             "A* tối ưu" if a and a.optimal else "A*")
+        self.csa_fig.tight_layout()
+        self.csa_canvas.draw_idle()
