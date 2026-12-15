@@ -741,3 +741,348 @@ class App(tk.Tk):
                    placeholder=self._hint("▶ Chạy A*"))
         self.astar_fig.tight_layout()
         self.astar_canvas.draw_idle()
+
+    # ------------------------------------------------------------------ Tab 3: CSA
+    def _build_tab_csa(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(4))
+        self.nb.add(tab, text=" 3. Thuật toán CSA ")
+        left = ttk.Frame(tab, width=px(360))
+        left.pack(side="left", fill="y", padx=px(8), pady=px(8))
+        left.pack_propagate(False)
+
+        g = ttk.LabelFrame(left, text="Tham số CSA")
+        g.pack(fill="x")
+        d = CSAParams()
+        self.c_n = tk.StringVar(value=str(d.n_crows))
+        self.c_iter = tk.StringVar(value=str(d.max_iter))
+        self.c_fl = tk.StringVar(value=str(d.fl))
+        self.c_ap = tk.StringVar(value=str(d.ap))
+        self.c_seed = tk.StringVar(value="0")
+        self.c_time = tk.StringVar(value="120")
+        self.c_ins = tk.BooleanVar(value=True)
+        self._entry(g, "Số quạ (N)", self.c_n, 0, 9)
+        self._entry(g, "Số vòng lặp", self.c_iter, 1, 9)
+        self._entry(g, "Độ dài bay fl", self.c_fl, 2, 9, "0.5 - 2.5")
+        self._entry(g, "Xác suất AP", self.c_ap, 3, 9, "0 - 1")
+        self._entry(g, "Seed (trống = ngẫu nhiên)", self.c_seed, 4, 9)
+        self._entry(g, "Thời gian tối đa (s)", self.c_time, 5, 9)
+        ttk.Checkbutton(g, text="Giải mã chèn khe trống (active)", variable=self.c_ins).grid(
+            row=6, column=0, columnspan=3, sticky="w", padx=px(4), pady=px(2))
+        self.c_trace = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text=f"Ghi diễn giải các vòng đầu ({TRACE_ITERS} vòng)",
+                        variable=self.c_trace).grid(row=7, column=0, columnspan=3, sticky="w", padx=px(4),
+                                                    pady=px(2))
+
+        bf = ttk.Frame(left)
+        bf.pack(fill="x", pady=(px(10), px(4)))
+        self.btn_csa = ttk.Button(bf, text="▶ Chạy CSA", style="Run.TButton", command=self._on_run_csa)
+        self.btn_csa.pack(
+            side="left", expand=True, fill="x", padx=(0, px(3)))
+        ttk.Button(bf, text="■ Dừng", style="Stop.TButton", command=self._stop.set).pack(side="left", padx=(px(3), 0))
+        ttk.Button(left, text="Xem từng bước",
+                   command=lambda: self._show_steps("CSA", self.csa_result)).pack(fill="x", pady=(0, px(6)))
+        self.c_progress = tk.StringVar(value="")
+        ttk.Label(left, textvariable=self.c_progress, style="Sub.TLabel", wraplength=px(340)).pack(anchor="w")
+        self.c_bar = ttk.Progressbar(left, maximum=100)
+        self.c_bar.pack(fill="x", pady=px(4))
+
+        ttk.Label(left, text="Kết quả:", style="Section.TLabel").pack(anchor="w", pady=(px(8), px(4)))
+        self.c_text = tk.Text(left, font=(self._mono, 9), wrap="word")
+        self._style_text(self.c_text)
+        self.c_text.pack(fill="both", expand=True)
+
+        right = ttk.Frame(tab, style="Card.TFrame", padding=px(6))
+        right.pack(side="left", fill="both", expand=True, padx=(px(4), px(8)), pady=px(8))
+        self.csa_fig, (self.csa_gantt_ax, self.csa_conv_ax), self.csa_canvas = self._make_figure(
+            right, 2, [3, 2])
+
+    def _csa_params(self) -> CSAParams:
+        seed = self.c_seed.get().strip()
+        p = CSAParams(n_crows=int(self.c_n.get()), max_iter=int(self.c_iter.get()),
+                      fl=float(self.c_fl.get()), ap=float(self.c_ap.get()),
+                      seed=int(seed) if seed else None, insertion=self.c_ins.get(),
+                      time_limit=float(self.c_time.get()),
+                      trace_iters=TRACE_ITERS if self.c_trace.get() else 0)
+        p.validate()
+        return p
+
+    def _on_run_csa(self) -> None:
+        try:
+            p = self._csa_params()
+        except ValueError as e:
+            messagebox.showerror("Tham số CSA không hợp lệ", str(e))
+            return
+        inst = self.instance
+        self.c_text.delete("1.0", "end")
+        self.c_bar["value"] = 0
+
+        def progress(d):
+            def upd():
+                self.c_progress.set(f"Vòng {d['iter']}/{p.max_iter} | best = {d['best']} | "
+                                    f"TB bộ nhớ = {d['mean']:.1f} | {d['time']:.1f}s")
+                self.c_bar["value"] = 100 * d["iter"] / p.max_iter
+            self._post(upd)
+
+        def done(res):
+            self.csa_result = res
+            self.c_progress.set(res.status)
+            self.c_bar["value"] = 100
+            self._show_csa_text(res, p)
+            self._draw_csa()
+            if res.steps:
+                self._show_steps("CSA", res)
+
+        self._run_background(lambda: solve_csa(inst, p, progress, self._should_stop), done,
+                             f"Đang chạy CSA trên {inst.name} ...")
+
+    def _show_csa_text(self, r, p: CSAParams) -> None:
+        inst = self.instance
+        errs = validate_schedule(inst, r.schedule)
+        lines = [
+            f"Trạng thái        : {r.status}",
+            f"Makespan (Cmax)   : {r.makespan}",
+            f"Tìm thấy ở vòng   : {r.iter_found}",
+            f"Số vòng đã chạy   : {r.iterations}",
+            f"Số lần đánh giá   : {r.evaluations:,} (không tính trùng lặp)",
+            f"Thời gian         : {r.time_sec:.3f} s",
+            f"Tham số           : N={p.n_crows}, fl={p.fl}, AP={p.ap}, seed={p.seed}",
+            f"Kiểm tra lịch     : {'HỢP LỆ' if not errs else '; '.join(errs)}",
+        ]
+        if self.astar_result and self.astar_result.makespan:
+            a = self.astar_result
+            diff = r.makespan - a.makespan
+            lines.append(f"So với A*         : A* = {a.makespan} ({'tối ưu' if a.optimal else 'chưa CM tối ưu'})"
+                         f" → CSA {'bằng' if diff == 0 else ('kém hơn ' + str(diff)) if diff > 0 else ('tốt hơn ' + str(-diff))}")
+        lines += ["", "LỊCH THEO MÁY:", r.schedule.to_text(inst.n_machines)]
+        self.c_text.delete("1.0", "end")
+        self.c_text.insert("1.0", "\n".join(lines))
+
+    def _draw_csa(self) -> None:
+        r = self.csa_result
+        plot_gantt(self.csa_gantt_ax, self.instance, r.schedule if r else None,
+                   "CSA - chưa chạy" if r is None else f"CSA - Cmax = {r.makespan}",
+                   placeholder=self._hint("▶ Chạy CSA"))
+        if r is None:
+            self.csa_conv_ax.clear()
+            self.csa_conv_ax.set_axis_off()
+        else:
+            a = self.astar_result
+            plot_convergence(self.csa_conv_ax, [r.history_best], r.history_mean,
+                             a.makespan if a and a.makespan else None,
+                             "A* tối ưu" if a and a.optimal else "A*")
+        self.csa_fig.tight_layout()
+        self.csa_canvas.draw_idle()
+
+    # ------------------------------------------------------------------ Tab 4: So sánh
+    def _build_tab_compare(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(4))
+        self.nb.add(tab, text=" 4. So sánh A* - CSA ")
+        top = ttk.Frame(tab)
+        top.pack(fill="x", padx=px(8), pady=(px(4), px(2)))
+        self.cmp_scope = tk.StringVar(value="current")
+        ttk.Radiobutton(top, text="Dữ liệu hiện tại", value="current", variable=self.cmp_scope).pack(side="left")
+        ttk.Radiobutton(top, text="Bộ thực nghiệm nhanh (6 bộ)", value="quick",
+                        variable=self.cmp_scope).pack(side="left", padx=px(10))
+        ttk.Radiobutton(top, text="Bộ thực nghiệm đầy đủ (12 bộ, lâu)", value="full",
+                        variable=self.cmp_scope).pack(side="left")
+        ttk.Label(top, text="   Số lần chạy CSA:").pack(side="left", padx=(px(6), px(4)))
+        self.cmp_runs = tk.StringVar(value="5")
+        ttk.Entry(top, textvariable=self.cmp_runs, width=5).pack(side="left")
+        self.btn_cmp = ttk.Button(top, text="▶ Chạy so sánh", style="Run.TButton", command=self._on_run_compare)
+        self.btn_cmp.pack(
+            side="left", padx=(px(14), px(6)))
+        ttk.Button(top, text="■ Dừng", style="Stop.TButton", command=self._stop.set).pack(side="left")
+        ttk.Button(top, text="Xuất CSV...", command=self._on_export_csv).pack(side="left", padx=px(10))
+        note = ttk.Label(tab, text="(Dùng tham số đang đặt ở tab A* và tab CSA. CSA chạy nhiều lần với seed khác nhau "
+                                   "để đánh giá độ ổn định. Cột 'Đạt tốt nhất' = số lần CSA đạt mốc tham chiếu: tối ưu đã biết "
+                                   "hoặc tối ưu do A* chứng minh; nếu chưa có thì là Cmax tốt nhất mà A* và CSA tìm được.)",
+                         style="Sub.TLabel")
+        note.pack(anchor="w", fill="x", padx=px(10), pady=(0, px(4)))
+        self._autowrap(note)
+
+        cols = [("instance", "Bộ dữ liệu", 190), ("size", "Cỡ", 55), ("lower_bound", "LB", 50),
+                ("astar_makespan", "A* Cmax", 65), ("astar_optimal", "A* đã chứng minh tối ưu", 160),
+                ("astar_time", "A* t(s)", 65), ("astar_expanded", "A* số nút", 85),
+                ("csa_best", "CSA best", 65), ("csa_mean", "CSA TB", 65), ("csa_std", "CSA std", 60),
+                ("csa_time_mean", "CSA t(s)", 65), ("csa_hit_ref", "Đạt tốt nhất", 80)]
+        self.cmp_tree = ttk.Treeview(tab, columns=[c[0] for c in cols], show="headings", height=7)
+        for key, title, w in cols:
+            self.cmp_tree.heading(key, text=title)
+            self.cmp_tree.column(key, width=px(w), anchor="center")
+        self.cmp_tree.tag_configure("odd", background=THEME["soft"])
+        self.cmp_tree.pack(fill="x", padx=px(8), pady=px(3))
+        self.cmp_progress = tk.StringVar()
+        ttk.Label(tab, textvariable=self.cmp_progress, style="Sub.TLabel").pack(anchor="w", padx=px(10))
+
+        figf = ttk.Frame(tab, style="Card.TFrame", padding=px(3))
+        figf.pack(fill="both", expand=True, padx=px(8), pady=(px(3), px(4)))
+        self.cmp_fig = Figure(figsize=(10, 3.6), dpi=100)
+        self.cmp_ax1 = self.cmp_fig.add_subplot(121)
+        self.cmp_ax2 = self.cmp_fig.add_subplot(122)
+        self.cmp_canvas = FigureCanvasTkAgg(self.cmp_fig, master=figf)
+        tb = NavigationToolbar2Tk(self.cmp_canvas, figf, pack_toolbar=False)
+        tb.update()
+        self._style_toolbar(tb)
+        tb.pack(side="bottom", fill="x")
+        self.cmp_canvas.get_tk_widget().configure(highlightthickness=0)
+        self.cmp_canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._auto_relayout(self.cmp_fig, self.cmp_canvas)
+
+    def _on_run_compare(self) -> None:
+        try:
+            a_cfg = self._astar_config()
+            c_params = self._csa_params()
+            if c_params.seed is None:
+                c_params.seed = 0
+            c_params.trace_iters = 0  # so sánh không cần ghi diễn giải
+            runs = int(self.cmp_runs.get())
+            if runs < 1:
+                raise ValueError("Số lần chạy CSA phải ≥ 1")
+        except ValueError as e:
+            messagebox.showerror("Tham số không hợp lệ", str(e))
+            return
+        scope = self.cmp_scope.get()
+        insts = [self.instance] if scope == "current" else benchmark_set(quick=(scope == "quick"))
+        self.cmp_tree.delete(*self.cmp_tree.get_children())
+        self.compare_rows = []
+
+        def job():
+            for i, inst in enumerate(insts, 1):
+                if self._stop.is_set():
+                    break
+                msg = f"So sánh A* - CSA: [{i}/{len(insts)}] đang chạy {inst.name} ...   (bấm ■ Dừng để hủy)"
+                self._post(lambda msg=msg: (self.cmp_progress.set(msg), self.status.set(msg)))
+                row = compare_one(inst, a_cfg, c_params, runs, self._should_stop)
+                self._post(lambda row=row: self._add_compare_row(row))
+            return None
+
+        def done(_):
+            self.cmp_progress.set(f"Xong {len(self.compare_rows)} bộ dữ liệu.")
+            if len(self.compare_rows) == 1 and self.compare_rows[0]["_instance"] is self.instance:
+                r = self.compare_rows[0]
+                self.astar_result, self.csa_result = r["_astar"], r["_csa_best"]
+                self._show_astar_text(self.astar_result)
+                self._draw_astar()
+                self._show_csa_text(self.csa_result, c_params)
+                self._draw_csa()
+
+        self._run_background(job, done, "Đang chạy so sánh ...")
+
+    def _add_compare_row(self, r: dict) -> None:
+        self.compare_rows.append(r)
+        self.cmp_tree.insert("", "end", values=(
+            r["instance"], r["size"], r["lower_bound"], r["astar_makespan"],
+            "Có" if r["astar_optimal"] else "Chưa", f"{r['astar_time']:.2f}", f"{r['astar_expanded']:,}",
+            r["csa_best"], f"{r['csa_mean']:.1f}", f"{r['csa_std']:.2f}", f"{r['csa_time_mean']:.2f}",
+            f"{r['csa_hit_ref']}/{r['csa_runs']}"), tags=("odd",) if len(self.compare_rows) % 2 == 0 else ())
+        plot_compare_bars(self.cmp_ax1, self.cmp_ax2, self.compare_rows)
+        self.cmp_fig.tight_layout()
+        self.cmp_canvas.draw_idle()
+
+    def _on_export_csv(self) -> None:
+        if not self.compare_rows:
+            messagebox.showinfo("Chưa có dữ liệu", "Hãy chạy so sánh trước.")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if path:
+            save_csv(self.compare_rows, path)
+            self.status.set(f"Đã xuất {len(self.compare_rows)} dòng ({len(CSV_COLUMNS)} cột) ra {path}")
+
+    # ------------------------------------------------------------------ Tab 5: Giới thiệu
+    def _build_tab_intro(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(14))
+        self.nb.add(tab, text=" Giới thiệu ")
+        txt = tk.Text(tab, font=(UI_FONT, 11), wrap="word", spacing1=px(1), spacing3=px(1))
+        self._style_text(txt)
+        txt.configure(padx=px(28), pady=px(18))
+        txt.insert("1.0", INTRO_TEXT)
+        # Tô đậm các dòng tiêu đề mục (dòng không thụt lề) - chỉ đổi kiểu chữ, không đổi nội dung
+        txt.tag_configure("h", font=(UI_FONT, 12, "bold"), foreground=THEME["navy"], spacing1=px(12),
+                          spacing3=px(4))
+        for i, line in enumerate(INTRO_TEXT.splitlines(), 1):
+            if line and not line[0].isspace():
+                txt.tag_add("h", f"{i}.0", f"{i}.end")
+        txt.configure(state="disabled")
+        ys = ttk.Scrollbar(tab, orient="vertical", command=txt.yview)  # nội dung dài hơn màn hình -> cuộn
+        txt.configure(yscrollcommand=ys.set)
+        ys.pack(side="right", fill="y")
+        txt.pack(fill="both", expand=True)
+
+    def _hint(self, button: str) -> str:
+        if self._busy:
+            return ("Một tác vụ khác đang chạy (xem thanh trạng thái dưới cùng).\n"
+                    f"Chờ xong rồi bấm  {button}  hoặc bấm  ■ Dừng  để dừng tác vụ đó.")
+        return ("Chưa có lời giải cho dữ liệu hiện tại.\n"
+                f"Đặt tham số ở khung bên trái rồi bấm  {button}  để bắt đầu.")
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        for b in (self.btn_astar, self.btn_heur, self.btn_csa, self.btn_cmp):
+            b.state(["disabled"] if busy else ["!disabled"])
+        self.config(cursor="watch" if busy else "")
+        self._status_dot.configure(fg=THEME["blue"] if busy else THEME["teal"])  # chấm trạng thái: xanh dương = đang chạy
+        # Cập nhật dòng hướng dẫn trong các khung chưa có lời giải
+        if self.astar_result is None:
+            self._draw_astar()
+        if self.csa_result is None:
+            self._draw_csa()
+
+    # ------------------------------------------------------------------ Chạy nền
+    def _should_stop(self) -> bool:
+        """Thuật toán gọi hàm này định kỳ (A*: mỗi 500 nút, CSA: mỗi vòng lặp).
+        Ngoài việc báo có bấm Dừng hay không, cứ ~20 ms nó NGỦ 2 ms để nhả khóa GIL
+        cho luồng giao diện xử lý sự kiện (vẽ lại, bấm nút) -> giao diện không bị treo."""
+        now = time.perf_counter()
+        if now - self._last_yield > 0.02:
+            time.sleep(0.002)
+            self._last_yield = time.perf_counter()
+        return self._stop.is_set()
+
+    def _post(self, fn) -> None:
+        """Gửi một hàm cập nhật giao diện từ luồng nền về luồng chính."""
+        self._queue.put(fn)
+
+    def _run_background(self, job, on_done, msg: str) -> None:
+        if self._busy:
+            messagebox.showwarning("Đang bận", "Một thuật toán đang chạy, hãy chờ hoặc bấm Dừng.")
+            return
+        self._stop.clear()
+        self._set_busy(True)
+        self.status.set(msg + "   (bấm ■ Dừng để hủy)")
+
+        def target():
+            try:
+                res = job()
+                self._post(lambda: self._finish(on_done, res, None))
+            except Exception as e:  # noqa: BLE001 - hiển thị mọi lỗi cho người dùng
+                self._post(lambda e=e: self._finish(on_done, None, e))
+
+        threading.Thread(target=target, daemon=True).start()
+
+    def _finish(self, on_done, res, err) -> None:
+        self._set_busy(False)
+        if err is not None:
+            self.status.set("Lỗi.")
+            messagebox.showerror("Lỗi khi chạy", f"{type(err).__name__}: {err}")
+            return
+        on_done(res)
+        self.status.set("Hoàn thành." if not self._stop.is_set() else "Đã dừng theo yêu cầu.")
+
+    def _poll_queue(self) -> None:
+        try:
+            while True:
+                self._queue.get_nowait()()
+        except queue.Empty:
+            pass
+        self.after(80, self._poll_queue)
+
+
+def main() -> None:
+    App().mainloop()
+
+
+if __name__ == "__main__":
+    main()
