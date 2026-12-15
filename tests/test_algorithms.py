@@ -192,5 +192,36 @@ class TestAStar(unittest.TestCase):
         self.assertGreaterEqual(r.lower_bound, trivial_lower_bound(inst))
 
 
+class TestCSA(unittest.TestCase):
+    def test_valid_and_reproducible(self):
+        inst = random_instance(6, 5, seed=2)
+        p = CSAParams(n_crows=10, max_iter=30, seed=42)
+        a, b = solve_csa(inst, p), solve_csa(inst, p)
+        self.assertEqual(validate_schedule(inst, a.schedule), [])
+        self.assertEqual(a.makespan, b.makespan)
+        self.assertEqual(a.makespan, a.history_best[-1])
+        # Đường hội tụ không tăng (bộ nhớ chỉ được thay bằng lời giải tốt hơn)
+        self.assertTrue(all(x >= y for x, y in zip(a.history_best, a.history_best[1:])))
+
+    def test_trace_does_not_change_result(self):
+        inst = random_instance(5, 4, seed=4)
+        a = solve_csa(inst, CSAParams(n_crows=8, max_iter=25, seed=3))
+        b = solve_csa(inst, CSAParams(n_crows=8, max_iter=25, seed=3, trace_iters=2))
+        self.assertEqual(a.history_best, b.history_best)
+        self.assertEqual(a.steps, [])
+        self.assertTrue(any(s.startswith("VÒNG LẶP 2") for s in b.steps))
+        self.assertFalse(any(s.startswith("VÒNG LẶP 3") for s in b.steps))
+
+    def test_not_better_than_optimum(self):
+        inst = get_preset("ft06 (6x6, tối ưu 55)")
+        r = solve_csa(inst, CSAParams(max_iter=100, seed=0))
+        self.assertGreaterEqual(r.makespan, 55)
+
+    def test_invalid_params(self):
+        for bad in (CSAParams(n_crows=1), CSAParams(ap=1.5), CSAParams(fl=0), CSAParams(max_iter=0)):
+            with self.assertRaises(ValueError):
+                bad.validate()
+
+
 if __name__ == "__main__":
     unittest.main()
