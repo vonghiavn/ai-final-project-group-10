@@ -168,14 +168,67 @@ def experiment_astar_variants(rows, out_dir: str) -> None:
     plt.close(fig)
 
 
+def experiment_heuristics(out_dir: str, quick: bool) -> None:
+    """
+    Khai thác triệt để A*: so sánh 4 heuristic (h=0/UCS, theo job, theo máy, kết hợp)
+    trên cùng bộ dữ liệu, KHÔNG dùng cận trên UB để thấy rõ vai trò của h.
+    """
+    import csv
+
+    from scheduling.astar import HEURISTICS, solve_astar
+    from scheduling.instances import PRESETS
+    from scheduling.visualize import plot_heuristic_bars
+
+    SHORT = {"combined": "Kết hợp job + máy", "job": "Chỉ theo job", "machine": "Chỉ theo máy",
+             "zero": "h = 0 (UCS)"}
+    insts = [fn() for fn in PRESETS.values()]
+    insts += [random_instance(n, m, 1, 20, seed=1) for n, m in ([(6, 4)] if quick else [(6, 4), (7, 5), (8, 5)])]
+    limit = 100_000 if quick else 300_000
+    lines = [f"So sánh heuristic của A* (w = 1, không dùng UB, tối đa {limit:,} nút / 30 s)",
+             "Ô = số nút mở rộng / thời gian (s); '*' = đã chứng minh tối ưu, '!' = hết giới hạn", ""]
+    head = f"{'Bộ dữ liệu':<24}{'Cmax TƯ':>8} | " + " | ".join(f"{SHORT[h]:^24}" for h in HEURISTICS)
+    lines += [head, "-" * len(head)]
+    results = []
+    with open(os.path.join(out_dir, "heuristics.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        wr = csv.writer(f)
+        wr.writerow(["instance", "heuristic", "makespan", "proven_optimal", "nodes_expanded", "time_s"])
+        for inst in insts:
+            print(f"  Heuristic trên {inst.name} ...", flush=True)
+            rs = {h: solve_astar(inst, max_nodes=limit, time_limit=30.0, use_upper_bound=False, heuristic=h)
+                  for h in HEURISTICS}
+            opt = rs["combined"].makespan if rs["combined"].optimal else "?"
+            cells = []
+            for h, r in rs.items():
+                cells.append(f"{r.nodes_expanded:>9,}{'*' if r.optimal else '!'} {r.time_sec:>7.2f}s".center(24))
+                wr.writerow([inst.name, h, r.makespan, r.optimal, r.nodes_expanded, round(r.time_sec, 3)])
+            lines.append(f"{inst.name[:23]:<24}{str(opt):>8} | " + " | ".join(cells))
+            results.append((inst, rs))
+    text = "\n".join(lines)
+    print(text)
+    with open(os.path.join(out_dir, "heuristics.txt"), "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+
+    # Hình minh họa cho ft06 (bộ benchmark) - đưa vào báo cáo
+    for inst, rs in results:
+        if inst.name.startswith("ft06"):
+            fig, ax = plt.subplots(figsize=(9, 5))
+            plot_heuristic_bars(ax, [(HEURISTICS[h], r.nodes_expanded, r.optimal, r.makespan)
+                                     for h, r in rs.items()], f"Số nút A* phải mở rộng theo heuristic - {inst.name}")
+            fig.tight_layout()
+            fig.savefig(os.path.join(out_dir, "heuristics_ft06.png"), dpi=150)
+            plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--params", action="store_true", help="chạy thêm thực nghiệm tham số CSA")
     ap.add_argument("--variants", action="store_true", help="so sánh CSA với các biến thể của A*")
+    ap.add_argument("--heuristics", action="store_true", help="so sánh 4 heuristic của A*")
     ap.add_argument("--seeds", action="store_true", help="kiểm tra độ vững: thêm nhiều bài ngẫu nhiên (seed 2-4)")
     ap.add_argument("--no-main", action="store_true",
                     help="bỏ qua so sánh chính (chỉ chạy các thực nghiệm phụ --seeds/--params/--heuristics)")
+    ap.add_argument("--all", action="store_true", help="chạy tất cả thực nghiệm phụ")
     # Mặc định ghi vào results/ CẠNH file này (chạy từ thư mục nào cũng đúng chỗ)
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results"))
     args = ap.parse_args()
@@ -183,9 +236,13 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     os.makedirs(args.out, exist_ok=True)
 
+    if args.all:
+        args.variants = args.params = args.heuristics = args.seeds = True
     if args.no_main:
         if args.variants:
             ap.error("--variants cần kết quả so sánh chính, không dùng chung với --no-main")
+        if args.heuristics:
+            experiment_heuristics(args.out, args.quick)
         if args.params:
             experiment_parameters(args.out, args.quick)
         if args.seeds:
@@ -222,6 +279,8 @@ def main():
         fig.savefig(os.path.join(args.out, f"{i + 1:02d}_{inst_name}.png"), dpi=120)
         plt.close(fig)
 
+    if args.heuristics:
+        experiment_heuristics(args.out, args.quick)
     if args.variants:
         experiment_astar_variants(rows, args.out)
     if args.params:
