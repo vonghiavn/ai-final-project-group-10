@@ -37,10 +37,63 @@ def experiment_parameters(out_dir: str, quick: bool) -> None:
         f.write("\n".join(lines) + "\n")
 
 
+def experiment_multi_seed(out_dir: str, quick: bool) -> None:
+    """Thực nghiệm độ vững: mỗi kích thước chạy thêm NHIỀU bài ngẫu nhiên khác (seed 2, 3, 4),
+    để không kết luận chỉ từ một bộ dữ liệu (bộ chính chỉ dùng seed = 1)."""
+    import csv
+    import statistics
+
+    from scheduling.compare import compare_one
+
+    sizes = [(8, 8), (10, 5)] if quick else [(8, 8), (10, 10), (15, 10), (15, 5), (20, 5)]
+    seeds = (2,) if quick else (2, 3, 4)
+    a_cfg = AStarConfig(weight=1.0, max_nodes=300_000, time_limit=30.0)
+    c_params = CSAParams(n_crows=30, max_iter=150 if quick else 300, seed=0)
+    runs = 2 if quick else 5
+    lines = [f"Độ vững của kết luận: mỗi kích thước chạy thêm các bài ngẫu nhiên seed {', '.join(map(str, seeds))} "
+             f"(thời gian xử lý 1..20; A*: 300.000 nút / 30 s; CSA: N=30, {c_params.max_iter} vòng, {runs} lần chạy)",
+             "'TƯ?' = A* đã chứng minh tối ưu; 'CSA=LB' = số lần CSA đạt đúng cận dưới (tức chắc chắn tối ưu)", ""]
+    head = (f"{'Bài':<8}{'seed':>5}{'LB':>6}{'A*':>6}{'TƯ?':>6}{'t A*(s)':>9}"
+            f"{'CSA best':>9}{'CSA TB':>8}{'std':>6}{'t CSA(s)':>9}{'CSA=LB':>8}  Tốt hơn (A* vs CSA TB)")
+    lines += [head, "-" * len(head)]
+    table = []
+    for n, m in sizes:
+        for s in seeds:
+            r = compare_one(random_instance(n, m, 1, 20, seed=s), a_cfg, c_params, runs)
+            ms = [c.makespan for c in r["_csa"]]
+            hit_lb = sum(x == r["lower_bound"] for x in ms)
+            a, cm = r["astar_makespan"], r["csa_mean"]
+            win = "A*" if a < cm - 1e-9 else ("CSA" if cm < a - 1e-9 else "hòa")
+            table.append((f"{n}x{m}", s, r, hit_lb, win))
+            lines.append(f"{n}x{m:<6}{s:>5}{r['lower_bound']:>6}{a:>6}{('có' if r['astar_optimal'] else 'chưa'):>6}"
+                         f"{r['astar_time']:>9.2f}{r['csa_best']:>9}{cm:>8.1f}{r['csa_std']:>6.1f}"
+                         f"{r['csa_time_mean']:>9.2f}{f'{hit_lb}/{runs}':>8}  {win}")
+            print(lines[-1], flush=True)
+    lines.append("")
+    for size in dict.fromkeys(t[0] for t in table):
+        rows = [t for t in table if t[0] == size]
+        lines.append(f"{size}: A* chứng minh tối ưu {sum(t[2]['astar_optimal'] for t in rows)}/{len(rows)} bài; "
+                     f"CSA tốt hơn A* {sum(t[4] == 'CSA' for t in rows)}/{len(rows)}, hòa {sum(t[4] == 'hòa' for t in rows)}, "
+                     f"A* tốt hơn {sum(t[4] == 'A*' for t in rows)}; gap TB của CSA so với LB = "
+                     f"{statistics.mean(100 * (t[2]['csa_mean'] - t[2]['lower_bound']) / t[2]['lower_bound'] for t in rows):.1f}%")
+    with open(os.path.join(out_dir, "multi_seed.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(out_dir, "multi_seed.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        wr = csv.writer(f)
+        wr.writerow(["size", "seed", "LB", "astar_makespan", "astar_optimal", "astar_time", "astar_expanded",
+                     "csa_best", "csa_mean", "csa_std", "csa_time_mean", "csa_hit_LB", "csa_runs", "better"])
+        for size, s, r, hit_lb, win in table:
+            wr.writerow([size, s, r["lower_bound"], r["astar_makespan"], r["astar_optimal"], round(r["astar_time"], 3),
+                         r["astar_expanded"], r["csa_best"], round(r["csa_mean"], 2), round(r["csa_std"], 3),
+                         round(r["csa_time_mean"], 3), hit_lb, runs, win])
+    print("\n".join(lines[-len(dict.fromkeys(t[0] for t in table)):]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--params", action="store_true", help="chạy thêm thực nghiệm tham số CSA")
+    ap.add_argument("--seeds", action="store_true", help="kiểm tra độ vững: thêm nhiều bài ngẫu nhiên (seed 2-4)")
     ap.add_argument("--no-main", action="store_true",
                     help="bỏ qua so sánh chính (chỉ chạy các thực nghiệm phụ --seeds/--params/--heuristics)")
     # Mặc định ghi vào results/ CẠNH file này (chạy từ thư mục nào cũng đúng chỗ)
@@ -53,6 +106,8 @@ def main():
     if args.no_main:
         if args.params:
             experiment_parameters(args.out, args.quick)
+        if args.seeds:
+            experiment_multi_seed(args.out, args.quick)
         print(f"\nĐã lưu kết quả vào thư mục: {os.path.abspath(args.out)}")
         return
 
@@ -87,6 +142,8 @@ def main():
 
     if args.params:
         experiment_parameters(args.out, args.quick)
+    if args.seeds:
+        experiment_multi_seed(args.out, args.quick)
     print(f"\nĐã lưu kết quả vào thư mục: {os.path.abspath(args.out)}")
 
 
