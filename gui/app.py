@@ -384,3 +384,360 @@ class App(tk.Tk):
             pending["id"] = self.after(150, relayout)  # đợi kéo xong mới căn, tránh vẽ lại liên tục
 
         canvas.get_tk_widget().bind("<Configure>", on_resize, add="+")
+
+
+    # ------------------------------------------------------------------ Tab 1: Dữ liệu
+    def _build_tab_data(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(4))
+        self.nb.add(tab, text=" 1. Dữ liệu ")
+        left = ttk.Frame(tab)
+        left.pack(side="left", fill="y", padx=px(8), pady=px(8))
+
+        g1 = ttk.LabelFrame(left, text="Ví dụ có sẵn")
+        g1.pack(fill="x", pady=(0, px(8)))
+        self.preset_var = tk.StringVar(value="ft06 (6x6, tối ưu 55)")
+        ttk.Combobox(g1, textvariable=self.preset_var, values=list(PRESETS), state="readonly",
+                     width=28).pack(padx=px(6), pady=px(4), fill="x")
+        ttk.Button(g1, text="Nạp ví dụ", style="Accent.TButton", command=self._on_load_preset).pack(
+            padx=px(6), pady=(px(2), px(6)), fill="x")
+
+        g2 = ttk.LabelFrame(left, text="Sinh dữ liệu ngẫu nhiên")
+        g2.pack(fill="x", pady=(0, px(8)))
+        self.rand_n = tk.StringVar(value="10")
+        self.rand_m = tk.StringVar(value="5")
+        self.rand_pmin = tk.StringVar(value="1")
+        self.rand_pmax = tk.StringVar(value="20")
+        self.rand_seed = tk.StringVar(value="1")
+        self.rand_full = tk.BooleanVar(value=True)
+        self._entry(g2, "Số công việc (n)", self.rand_n, 0, 6)
+        self._entry(g2, "Số máy (m)", self.rand_m, 1, 6)
+        self._entry(g2, "Thời gian min", self.rand_pmin, 2, 6)
+        self._entry(g2, "Thời gian max", self.rand_pmax, 3, 6)
+        self._entry(g2, "Seed (trống = ngẫu nhiên)", self.rand_seed, 4, 6)
+        ttk.Checkbutton(g2, text="Mỗi job qua đủ m máy (JSSP chuẩn)", variable=self.rand_full).grid(
+            row=5, column=0, columnspan=3, sticky="w", padx=px(4))
+        ttk.Button(g2, text="Sinh ngẫu nhiên", style="Accent.TButton", command=self._on_random).grid(
+            row=6, column=0, columnspan=3, sticky="ew", padx=px(6), pady=px(6))
+
+        g3 = ttk.LabelFrame(left, text="Tệp dữ liệu / chỉnh sửa")
+        g3.pack(fill="x")
+        ttk.Button(g3, text="Mở file...", command=self._on_open).pack(fill="x", padx=px(6), pady=px(3))
+        ttk.Button(g3, text="Lưu file...", command=self._on_save).pack(fill="x", padx=px(6), pady=px(3))
+        ttk.Button(g3, text="Áp dụng dữ liệu đã sửa ➜", style="Accent.TButton", command=self._on_apply_text).pack(
+            fill="x", padx=px(6), pady=(px(3), px(6)))
+
+        right = ttk.Frame(tab)
+        right.pack(side="left", fill="both", expand=True, padx=px(8), pady=px(8))
+        guide = ttk.LabelFrame(right, text="Hướng dẫn sử dụng")
+        guide.pack(fill="x", pady=(0, px(10)))
+        guide_label = ttk.Label(guide, justify="left", text=(
+            "Bước 1. Chọn dữ liệu ở cột trái (ví dụ có sẵn / sinh ngẫu nhiên / mở file / sửa trực tiếp).\n"
+            "Bước 2. Tab '2. Thuật toán A*'  → đặt tham số → bấm ▶ Chạy A*  (lời giải tối ưu, chậm khi bài lớn).\n"
+            "Bước 3. Tab '3. Thuật toán CSA' → đặt tham số → bấm ▶ Chạy CSA (nhanh, gần tối ưu).\n"
+            "Bước 4. Tab '4. So sánh' → chạy cả hai thuật toán trên 1 hoặc nhiều bộ dữ liệu, xem bảng + biểu đồ.\n"
+            "Mỗi lúc chỉ chạy được 1 tác vụ; trạng thái hiện ở thanh dưới cùng cửa sổ."))
+        guide_label.pack(anchor="w", fill="x", padx=px(8), pady=px(4))
+        self._autowrap(guide_label)
+        ttk.Label(right, text="Dữ liệu dạng văn bản (có thể sửa trực tiếp, rồi bấm 'Áp dụng'):",
+                  style="Section.TLabel").pack(anchor="w", pady=(0, px(4)))
+        self.data_text = tk.Text(right, height=12, font=(self._mono, 10), undo=True)
+        self._style_text(self.data_text)
+        self.data_text.pack(fill="x")
+        ttk.Label(right, text="Bảng công việc (Máy(thời gian) theo thứ tự công đoạn):",
+                  style="Section.TLabel").pack(anchor="w", pady=(px(12), px(4)))
+        cols = ("job", "route", "total")
+        self.data_tree = ttk.Treeview(right, columns=cols, show="headings", height=12)
+        for c, t, w in [("job", "Công việc", 80), ("route", "Lộ trình công đoạn", 700), ("total", "Tổng TG", 80)]:
+            anchor = "w" if c == "route" else "center"  # tiêu đề cột căn cùng phía với nội dung
+            self.data_tree.heading(c, text=t, anchor=anchor)
+            self.data_tree.column(c, width=px(w), anchor=anchor)
+        self.data_tree.tag_configure("odd", background=THEME["soft"])
+        self.data_tree.pack(fill="both", expand=True)
+        self.data_info = tk.StringVar()
+        ttk.Label(right, textvariable=self.data_info, style="Info.TLabel").pack(anchor="w", pady=(px(6), 0))
+
+    def _load_instance(self, inst: Instance) -> None:
+        self.instance = inst
+        self.astar_result = None
+        self.csa_result = None
+        self.data_text.delete("1.0", "end")
+        self.data_text.insert("1.0", instance_to_text(inst))
+        self.data_tree.delete(*self.data_tree.get_children())
+        for j, ops in enumerate(inst.jobs):
+            route = "  →  ".join(f"M{m}({p})" for m, p in ops)
+            self.data_tree.insert("", "end", values=(f"J{j}", route, inst.remaining[j][0]),
+                                  tags=("odd",) if j % 2 else ())  # sọc xen kẽ cho dễ đọc
+        loads = inst.machine_loads()
+        self.data_info.set(inst.summary() + "   |   Tải từng máy: "
+                           + ", ".join(f"M{m}={l}" for m, l in enumerate(loads)))
+        self.inst_label.set("Dữ liệu hiện tại: " + inst.summary())
+        if hasattr(self, "astar_fig"):
+            self._draw_astar()
+            self._draw_csa()
+
+    def _data_locked(self) -> bool:
+        """Không cho đổi dữ liệu khi thuật toán đang chạy nền: nếu đổi, kết quả của dữ liệu CŨ
+        sẽ bị hiển thị (Gantt, Cmax) trên dữ liệu MỚI -> sai."""
+        if self._busy:
+            messagebox.showwarning("Đang bận", "Thuật toán đang chạy trên dữ liệu hiện tại.\n"
+                                   "Hãy chờ chạy xong hoặc bấm ■ Dừng rồi mới đổi dữ liệu.")
+            return True
+        return False
+
+    def _on_load_preset(self) -> None:
+        if self._data_locked():
+            return
+        self._load_instance(get_preset(self.preset_var.get()))
+        self.status.set(f"Đã nạp ví dụ: {self.instance.name}")
+
+    def _on_random(self) -> None:
+        if self._data_locked():
+            return
+        try:
+            seed = self.rand_seed.get().strip()
+            inst = random_instance(int(self.rand_n.get()), int(self.rand_m.get()),
+                                   int(self.rand_pmin.get()), int(self.rand_pmax.get()),
+                                   int(seed) if seed else None, self.rand_full.get())
+        except ValueError as e:
+            messagebox.showerror("Lỗi dữ liệu", f"Tham số không hợp lệ:\n{e}")
+            return
+        self._load_instance(inst)
+        self.status.set(f"Đã sinh: {inst.name}")
+
+    def _on_open(self) -> None:
+        if self._data_locked():
+            return
+        path = filedialog.askopenfilename(filetypes=[("Text", "*.txt"), ("Tất cả", "*.*")])
+        if not path:
+            return
+        try:
+            self._load_instance(load_instance(path))
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Lỗi đọc file", str(e))
+            return
+        self.status.set(f"Đã mở: {path}")
+
+    def _on_save(self) -> None:
+        path = filedialog.asksaveasfilename(defaultextension=".txt", filetypes=[("Text", "*.txt")])
+        if path:
+            save_instance(self.instance, path)
+            self.status.set(f"Đã lưu: {path}")
+
+    def _on_apply_text(self) -> None:
+        if self._data_locked():
+            return
+        try:
+            inst = parse_instance(self.data_text.get("1.0", "end"), name="Dữ liệu nhập tay")
+        except ValueError as e:
+            messagebox.showerror("Lỗi dữ liệu", str(e))
+            return
+        self._load_instance(inst)
+        self.status.set("Đã áp dụng dữ liệu nhập tay.")
+
+    # ------------------------------------------------------------------ Tab 2: A*
+    def _build_tab_astar(self) -> None:
+        px = self._px
+        tab = ttk.Frame(self.nb, padding=px(4))
+        self.nb.add(tab, text=" 2. Thuật toán A* ")
+        left = ttk.Frame(tab, width=px(360))
+        left.pack(side="left", fill="y", padx=px(8), pady=px(8))
+        left.pack_propagate(False)
+
+        g = ttk.LabelFrame(left, text="Tham số A*")
+        g.pack(fill="x")
+        self.a_weight = tk.StringVar(value="1.0")
+        self.a_nodes = tk.StringVar(value="300000")
+        self.a_time = tk.StringVar(value="30")
+        self.a_ub = tk.BooleanVar(value=True)
+        self._entry(g, "Hệ số w (≥1)", self.a_weight, 0, 9, "1 = tối ưu")
+        self._entry(g, "Số nút tối đa", self.a_nodes, 1, 9)
+        self._entry(g, "Thời gian tối đa (s)", self.a_time, 2, 9)
+        ttk.Checkbutton(g, text="Tỉa nhánh bằng cận trên (UB)", variable=self.a_ub).grid(
+            row=3, column=0, columnspan=3, sticky="w", padx=px(4), pady=px(2))
+        ttk.Label(g, text="Heuristic h(n)").grid(row=4, column=0, sticky="w", padx=px(4), pady=px(2))
+        self.a_heur = tk.StringVar(value=HEURISTICS["combined"])
+        ttk.Combobox(g, textvariable=self.a_heur, values=list(HEURISTICS.values()), state="readonly",
+                     width=27).grid(row=5, column=0, columnspan=3, sticky="ew", padx=px(4), pady=px(2))
+        self.a_trace = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text=f"Ghi diễn giải từng bước ({TRACE_STEPS} bước đầu)",
+                        variable=self.a_trace).grid(row=6, column=0, columnspan=3, sticky="w", padx=px(4),
+                                                    pady=px(2))
+
+        bf = ttk.Frame(left)
+        bf.pack(fill="x", pady=(px(10), px(4)))
+        self.btn_astar = ttk.Button(bf, text="▶ Chạy A*", style="Run.TButton", command=self._on_run_astar)
+        self.btn_astar.pack(
+            side="left", expand=True, fill="x", padx=(0, px(3)))
+        ttk.Button(bf, text="■ Dừng", style="Stop.TButton", command=self._stop.set).pack(side="left", padx=(px(3), 0))
+        bf2 = ttk.Frame(left)
+        bf2.pack(fill="x", pady=(0, px(6)))
+        ttk.Button(bf2, text="Xem từng bước",
+                   command=lambda: self._show_steps("A*", self.astar_result)).pack(
+            side="left", expand=True, fill="x", padx=(0, px(3)))
+        self.btn_heur = ttk.Button(bf2, text="So sánh 4 heuristic", command=self._on_compare_heuristics)
+        self.btn_heur.pack(side="left", expand=True, fill="x", padx=(px(3), 0))
+        self.a_progress = tk.StringVar(value="")
+        ttk.Label(left, textvariable=self.a_progress, style="Sub.TLabel", wraplength=px(340)).pack(anchor="w")
+
+        ttk.Label(left, text="Kết quả:", style="Section.TLabel").pack(anchor="w", pady=(px(8), px(4)))
+        self.a_text = tk.Text(left, font=(self._mono, 9), wrap="word")
+        self._style_text(self.a_text)
+        self.a_text.pack(fill="both", expand=True)
+
+        right = ttk.Frame(tab, style="Card.TFrame", padding=px(6))
+        right.pack(side="left", fill="both", expand=True, padx=(px(4), px(8)), pady=px(8))
+        self.astar_fig, (self.astar_ax,), self.astar_canvas = self._make_figure(right)
+
+    def _heuristic_key(self) -> str:
+        return {v: k for k, v in HEURISTICS.items()}[self.a_heur.get()]
+
+    def _astar_config(self) -> AStarConfig:
+        cfg = AStarConfig(float(self.a_weight.get()), int(self.a_nodes.get()), float(self.a_time.get()),
+                          self.a_ub.get(), self._heuristic_key())
+        if cfg.weight < 1 or cfg.max_nodes < 1 or cfg.time_limit <= 0:
+            raise ValueError("w ≥ 1, số nút ≥ 1, thời gian > 0")
+        return cfg
+
+    def _on_run_astar(self) -> None:
+        try:
+            cfg = self._astar_config()
+        except ValueError as e:
+            messagebox.showerror("Tham số A* không hợp lệ", str(e))
+            return
+        inst = self.instance
+        trace_steps = TRACE_STEPS if self.a_trace.get() else 0  # đọc biến Tk ở luồng chính
+        self.a_text.delete("1.0", "end")
+
+        def progress(d):
+            self._post(lambda: self.a_progress.set(
+                f"Đã mở rộng {d['expanded']:,} nút | OPEN = {d['open']:,} | f = {d['f']:.0f} | "
+                f"UB = {d['ub']} | {d['time']:.1f}s"))
+
+        def job():
+            return solve_astar(inst, cfg.weight, cfg.max_nodes, cfg.time_limit, cfg.use_upper_bound,
+                               progress=progress, should_stop=self._should_stop, heuristic=cfg.heuristic,
+                               max_trace_steps=trace_steps)
+
+        def done(res):
+            self.astar_result = res
+            self.a_progress.set(res.status)
+            self._show_astar_text(res)
+            self._draw_astar()
+            if res.steps:
+                self._show_steps("A*", res)
+
+        self._run_background(job, done, f"Đang chạy A* trên {inst.name} ...")
+
+    def _on_compare_heuristics(self) -> None:
+        """Chạy A* với cả 4 heuristic trên dữ liệu hiện tại (không dùng UB để thấy rõ vai trò của h)."""
+        try:
+            cfg = self._astar_config()
+        except ValueError as e:
+            messagebox.showerror("Tham số A* không hợp lệ", str(e))
+            return
+        inst = self.instance
+
+        def job():
+            out = []
+            for key, name in HEURISTICS.items():
+                if self._stop.is_set():
+                    break
+                self._post(lambda name=name: self.a_progress.set(f"Đang chạy A* với heuristic: {name} ..."))
+                r = solve_astar(inst, cfg.weight, cfg.max_nodes, cfg.time_limit, use_upper_bound=False,
+                                should_stop=self._should_stop, heuristic=key)
+                out.append((name, r))
+            return out
+
+        def done(out):
+            self.a_progress.set("Đã so sánh các heuristic (không dùng UB, cùng giới hạn nút/thời gian).")
+            lines = [f"SO SÁNH HEURISTIC CỦA A* - {inst.name}",
+                     f"(w = {cfg.weight:g}, không dùng cận trên UB, tối đa {cfg.max_nodes:,} nút / "
+                     f"{cfg.time_limit:g}s)", "",
+                     ]
+            for name, r in out:
+                lines.append(f"• {name}")
+                lines.append(f"    Cmax = {r.makespan}, chứng minh tối ưu: {'Có' if r.optimal else 'Chưa'}")
+                lines.append(f"    Số nút mở rộng = {r.nodes_expanded:,}, thời gian = {r.time_sec:.2f}s")
+            lines += ["", "Nhận xét: cả 4 heuristic đều admissible nên khi chạy đủ lâu đều cho lời giải tối ưu;",
+                      "heuristic càng sát giá trị thật (càng lớn mà vẫn không vượt quá) thì A* càng phải",
+                      "mở rộng ít nút. h = 0 chính là tìm kiếm mù UCS -> bùng nổ nhanh nhất."]
+            self.a_text.delete("1.0", "end")
+            self.a_text.insert("1.0", "\n".join(lines))
+            plot_heuristic_bars(self.astar_ax, [(n, r.nodes_expanded, r.optimal, r.makespan) for n, r in out],
+                                f"Số nút A* phải mở rộng theo heuristic - {inst.name}")
+            self.astar_fig.tight_layout()
+            self.astar_canvas.draw_idle()
+
+        self._run_background(job, done, f"Đang so sánh heuristic A* trên {inst.name} ...")
+
+    def _show_steps(self, algo: str, result) -> None:
+        """Mở cửa sổ hiển thị diễn giải từng bước của thuật toán."""
+        if result is None or not getattr(result, "steps", None):
+            box = "'Ghi diễn giải từng bước'" if algo == "A*" else "'Ghi diễn giải các vòng đầu'"
+            messagebox.showinfo("Chưa có diễn giải",
+                                f"Hãy tích ô {box} trong khung tham số {algo},\nrồi bấm ▶ Chạy {algo} lại.\n\n"
+                                "Nên dùng dữ liệu nhỏ (ví dụ 'Ví dụ 3x3') để dễ theo dõi.")
+            return
+        px = self._px
+        win = tk.Toplevel(self)
+        win.title(f"Diễn giải từng bước - {algo} - {self.instance.name}")
+        win.geometry(f"{px(1100)}x{px(650)}")
+        win.configure(background=THEME["surface"])
+        bar = ttk.Frame(win)
+        bar.pack(fill="x", padx=px(8), pady=px(6))
+
+        def save():
+            path = filedialog.asksaveasfilename(parent=win, defaultextension=".txt",
+                                                filetypes=[("Text", "*.txt")])
+            if path:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("\n".join(result.steps) + "\n")
+
+        ttk.Button(bar, text="Lưu ra file .txt", command=save).pack(side="left")
+        ttk.Label(bar, text=f"  {len(result.steps)} dòng", style="Sub.TLabel").pack(side="left")
+        frame = ttk.Frame(win)
+        frame.pack(fill="both", expand=True, padx=px(8), pady=(0, px(8)))
+        txt = tk.Text(frame, font=(self._mono, 10), wrap="none")
+        self._style_text(txt)
+        ys = ttk.Scrollbar(frame, orient="vertical", command=txt.yview)
+        xs = ttk.Scrollbar(frame, orient="horizontal", command=txt.xview)
+        txt.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        ys.pack(side="right", fill="y")
+        xs.pack(side="bottom", fill="x")
+        txt.pack(fill="both", expand=True)
+        txt.insert("1.0", "\n".join(result.steps))
+        txt.configure(state="disabled")
+
+    def _show_astar_text(self, r) -> None:
+        inst = self.instance
+        errs = validate_schedule(inst, r.schedule) if r.schedule else ["Không có lời giải"]
+        lines = [
+            f"Trạng thái       : {r.status}",
+            f"Makespan (Cmax)  : {r.makespan}",
+            f"Đã chứng minh TƯ : {'CÓ' if r.optimal else 'CHƯA'}",
+            f"Heuristic        : {HEURISTICS.get(r.heuristic, r.heuristic)}",
+            f"Cận dưới (LB)    : {r.lower_bound}   (gap = {r.gap_percent:.2f}%)",
+            f"Cận trên ban đầu : {r.initial_ub}",
+            f"Số nút mở rộng   : {r.nodes_expanded:,}",
+            f"Số nút sinh ra   : {r.nodes_generated:,}",
+            f"Số nút bị tỉa    : {r.nodes_pruned:,}",
+            f"Trùng lặp bỏ qua : {r.duplicates:,}",
+            f"OPEN lớn nhất    : {r.max_open:,}",
+            f"Thời gian        : {r.time_sec:.3f} s",
+            f"Kiểm tra lịch    : {'HỢP LỆ' if not errs else '; '.join(errs)}",
+            "",
+            "LỊCH THEO MÁY:",
+            r.schedule.to_text(inst.n_machines) if r.schedule else "-",
+        ]
+        self.a_text.delete("1.0", "end")
+        self.a_text.insert("1.0", "\n".join(lines))
+
+    def _draw_astar(self) -> None:
+        r = self.astar_result
+        title = "A* - chưa chạy" if r is None else (
+            f"A* - Cmax = {r.makespan}" + (" (tối ưu)" if r.optimal else " (chưa chứng minh tối ưu)"))
+        plot_gantt(self.astar_ax, self.instance, r.schedule if r else None, title,
+                   placeholder=self._hint("▶ Chạy A*"))
+        self.astar_fig.tight_layout()
+        self.astar_canvas.draw_idle()
