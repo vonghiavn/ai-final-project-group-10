@@ -81,3 +81,53 @@ class CSAResult:
     time_sec: float = 0.0
     status: str = ""
     steps: List[str] = field(default_factory=list)  # diễn giải từng bước (nếu bật ghi)
+
+
+class _Decoder:
+    """Ánh xạ vector random-key -> lịch, kèm bộ nhớ đệm (cache) để không giải mã lại."""
+
+    def __init__(self, inst: Instance, insertion: bool):
+        self.inst = inst
+        self.insertion = insertion
+        self.base = np.array([j for j, ops in enumerate(inst.jobs) for _ in ops], dtype=np.int64)
+        self.cache: dict = {}
+        self.evaluations = 0
+
+    def sequence(self, keys: np.ndarray) -> np.ndarray:
+        return self.base[np.argsort(keys, kind="stable")]
+
+    def fitness(self, keys: np.ndarray) -> int:
+        seq = self.sequence(keys)
+        k = seq.tobytes()
+        v = self.cache.get(k)
+        if v is None:
+            self.evaluations += 1
+            v = decode_operation_sequence(self.inst, seq.tolist(), self.insertion).makespan
+            if len(self.cache) < 200_000:
+                self.cache[k] = v
+        return v
+
+    def schedule(self, keys: np.ndarray) -> Schedule:
+        return decode_operation_sequence(self.inst, self.sequence(keys).tolist(), self.insertion)
+
+    def explain(self, keys: np.ndarray, limit: int = 16) -> List[str]:
+        """Diễn giải cách giải mã random-key -> dãy công đoạn -> lịch (cho chế độ từng bước)."""
+        D = len(keys)
+        show = min(D, limit)
+        more = " ..." if D > show else ""
+        order = np.argsort(keys, kind="stable")
+        seq = self.base[order]
+        counter = [0] * self.inst.n_jobs
+        ops = []
+        for jj in seq[:show]:
+            ops.append(f"O({jj},{counter[jj]})")
+            counter[jj] += 1
+        return [
+            "  Vị trí (số thực) : " + " ".join(f"{v:.2f}" for v in keys[:show]) + more,
+            "  Gắn với job      : " + " ".join(f"J{b:<3}" for b in self.base[:show]) + more,
+            "  Sắp tăng dần     : " + " ".join(f"{keys[o]:.2f}" for o in order[:show]) + more,
+            "  -> dãy job       : " + " ".join(f"J{b:<3}" for b in seq[:show]) + more,
+            "  -> thứ tự xếp    : " + " ".join(ops) + more,
+            f"  -> xếp lần lượt vào khe trống sớm nhất trên máy -> lịch có Cmax = "
+            f"{self.schedule(keys).makespan}",
+        ]
