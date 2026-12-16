@@ -131,3 +131,123 @@ class _Decoder:
             f"  -> xếp lần lượt vào khe trống sớm nhất trên máy -> lịch có Cmax = "
             f"{self.schedule(keys).makespan}",
         ]
+
+
+def solve_csa(
+    inst: Instance,
+    params: Optional[CSAParams] = None,
+    progress: Optional[Callable[[dict], None]] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
+) -> CSAResult:
+    p = params or CSAParams()
+    p.validate()
+    t0 = time.perf_counter()
+    rng = np.random.default_rng(p.seed)
+    dec = _Decoder(inst, p.insertion)
+    N, D = p.n_crows, inst.n_operations
+
+    # Bước 1: Khởi tạo vị trí đàn quạ ngẫu nhiên, bộ nhớ = vị trí ban đầu
+    x = rng.random((N, D))
+    fit_x = np.array([dec.fitness(x[i]) for i in range(N)])
+    mem = x.copy()
+    fit_mem = fit_x.copy()
+
+    best_idx = int(np.argmin(fit_mem))
+    best_keys, best_fit = mem[best_idx].copy(), int(fit_mem[best_idx])
+    res = CSAResult(Schedule([]), best_fit, best_keys)
+    res.history_best.append(best_fit)
+    res.history_mean.append(float(fit_mem.mean()))
+    status = f"Hoàn thành {p.max_iter} vòng lặp"
+    steps = res.steps
+    if p.trace_iters > 0:
+        steps += [
+            "DIỄN GIẢI TỪNG BƯỚC THUẬT TOÁN TÌM KIẾM QUẠ (CSA)",
+            f"Dữ liệu: {inst.name}  |  N = {N} quạ, D = {D} chiều (= số công đoạn), "
+            f"fl = {p.fl}, AP = {p.ap}, seed = {p.seed}",
+            "Quy tắc: quạ i chọn ngẫu nhiên quạ j, rút số ngẫu nhiên rand trong [0,1]:",
+            f"   rand >= AP ({p.ap}) : j KHÔNG phát hiện -> x_i = x_i + r*fl*(m_j - x_i)  (bay về chỗ giấu của j)",
+            f"   rand <  AP ({p.ap}) : j PHÁT HIỆN      -> x_i = vị trí ngẫu nhiên       (bị đánh lừa)",
+            "   Nếu vị trí mới tốt hơn (Cmax nhỏ hơn) bộ nhớ m_i -> cập nhật m_i.",
+            "",
+            "BƯỚC 1 - KHỞI TẠO: mỗi quạ nhận vị trí ngẫu nhiên, bộ nhớ = vị trí ban đầu.",
+            "Ví dụ giải mã vị trí của quạ 0 thành lịch (mã hóa Random-Key):",
+            *dec.explain(x[0]),
+            "Cmax bộ nhớ ban đầu của cả đàn: " + ", ".join(str(int(v)) for v in fit_mem),
+            f"-> Tốt nhất ban đầu: quạ {best_idx}, Cmax = {best_fit}",
+            "",
+        ]
+
+    # Bước 2: Lặp
+    for t in range(1, p.max_iter + 1):
+        tracing = t <= p.trace_iters
+        if tracing:
+            steps.append(f"VÒNG LẶP {t}:")
+        for i in range(N):
+            # Quạ i chọn ngẫu nhiên một quạ j (khác i) để bám theo
+            j = int(rng.integers(N - 1))
+            if j >= i:
+                j += 1
+            rand = rng.random()
+            follow = rand >= p.ap
+            if tracing:
+                old_mem, mem_j = int(fit_mem[i]), int(fit_mem[j])
+            if follow:
+                # Quạ j KHÔNG phát hiện -> i bay về phía chỗ giấu thức ăn của j
+                r = rng.random(D) if p.per_dim_random else rng.random()
+                new = x[i] + r * p.fl * (mem[j] - x[i])
+                np.clip(new, 0.0, 1.0, out=new)  # giữ trong miền khả thi [0,1]
+            else:
+                # Quạ j PHÁT HIỆN -> đánh lừa, i bay tới vị trí ngẫu nhiên
+                new = rng.random(D)
+            x[i] = new
+            fit_x[i] = dec.fitness(new)
+            if tracing:
+                act = (f"rand={rand:.2f} >= AP -> bay về chỗ giấu của quạ {j:<2} (Cmax nhớ = {mem_j})"
+                       if follow else
+                       f"rand={rand:.2f} <  AP -> quạ {j:<2} PHÁT HIỆN, bay tới vị trí ngẫu nhiên    ")
+                upd = (f"tốt hơn bộ nhớ {old_mem} -> CẬP NHẬT" if fit_x[i] < old_mem
+                       else f"không tốt hơn bộ nhớ {old_mem} -> giữ nguyên")
+                steps.append(f"  Quạ {i:<2}: {act} | vị trí mới Cmax = {int(fit_x[i])}, {upd}")
+
+            # Bước 3: Cập nhật bộ nhớ nếu vị trí mới tốt hơn
+            if fit_x[i] < fit_mem[i]:
+                mem[i] = new
+                fit_mem[i] = fit_x[i]
+                if fit_x[i] < best_fit:
+                    best_fit = int(fit_x[i])
+                    best_keys = new.copy()
+                    res.iter_found = t
+
+        res.history_best.append(best_fit)
+        res.history_mean.append(float(fit_mem.mean()))
+        res.iterations = t
+        if tracing:
+            steps.append(f"  => Hết vòng {t}: Cmax tốt nhất cả đàn = {best_fit}, "
+                         f"trung bình bộ nhớ = {fit_mem.mean():.1f}")
+            steps.append("")
+            if t == p.trace_iters and t < p.max_iter:
+                steps.append(f"... (chỉ ghi {p.trace_iters} vòng đầu; các vòng sau thực hiện theo cùng quy tắc) ...")
+                steps.append("")
+
+        if progress and (t % 5 == 0 or t == p.max_iter):
+            progress({"iter": t, "best": best_fit, "mean": float(fit_mem.mean()),
+                      "time": time.perf_counter() - t0})
+        if should_stop and should_stop():
+            status = f"Người dùng dừng ở vòng {t}"
+            break
+        if time.perf_counter() - t0 > p.time_limit:
+            status = f"Hết thời gian ở vòng {t}"
+            break
+
+    res.best_keys = best_keys
+    res.schedule = dec.schedule(best_keys)
+    res.makespan = res.schedule.makespan
+    res.evaluations = dec.evaluations
+    res.time_sec = time.perf_counter() - t0
+    res.status = status
+    if p.trace_iters > 0:
+        steps.append(f"KẾT THÚC ({status}): Cmax tốt nhất = {res.makespan}, tìm thấy ở vòng {res.iter_found}"
+                     + (" (vòng 0 = ngay khi khởi tạo)." if res.iter_found == 0 else "."))
+        steps.append("Giải mã vị trí tốt nhất:")
+        steps.extend(dec.explain(best_keys))
+    return res
