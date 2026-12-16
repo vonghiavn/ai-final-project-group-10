@@ -134,6 +134,7 @@ def random_instance(
 # Đọc / ghi văn bản
 # ----------------------------------------------------------------------------
 def parse_instance(text: str, name: str = "Dữ liệu nhập") -> Instance:
+    text = text.lstrip("\ufeff")  # bỏ BOM nếu file được lưu dạng UTF-8 có BOM (vd. Notepad)
     lines = [ln.split("#", 1)[0].strip() for ln in text.splitlines()]
     lines = [ln for ln in lines if ln]
     if not lines:
