@@ -1,0 +1,29 @@
+﻿instance,heuristic,makespan,proven_optimal,nodes_expanded,time_s
+Ví dụ 3x3,combined,11,True,13,0.0
+Ví dụ 3x3,job,11,True,29,0.001
+Ví dụ 3x3,machine,11,True,13,0.0
+Ví dụ 3x3,zero,11,True,37,0.0
+Xưởng cơ khí 4x3,combined,19,True,12,0.0
+Xưởng cơ khí 4x3,job,19,True,118,0.001
+Xưởng cơ khí 4x3,machine,19,True,12,0.0
+Xưởng cơ khí 4x3,zero,19,True,177,0.001
+Ví dụ 5x4,combined,23,True,39,0.0
+Ví dụ 5x4,job,23,True,1205,0.009
+Ví dụ 5x4,machine,23,True,40,0.0
+Ví dụ 5x4,zero,23,True,2671,0.013
+"ft06 (6x6, tối ưu 55)",combined,55,True,1573,0.021
+"ft06 (6x6, tối ưu 55)",job,55,True,190024,2.552
+"ft06 (6x6, tối ưu 55)",machine,55,True,2164,0.033
+"ft06 (6x6, tối ưu 55)",zero,84,False,300000,3.896
+Ngẫu nhiên 6x4 (seed=1),combined,78,True,103,0.001
+Ngẫu nhiên 6x4 (seed=1),job,78,True,33787,0.325
+Ngẫu nhiên 6x4 (seed=1),machine,78,True,109,0.001
+Ngẫu nhiên 6x4 (seed=1),zero,78,True,62590,0.473
+Ngẫu nhiên 7x5 (seed=1),combined,120,True,13238,0.212
+Ngẫu nhiên 7x5 (seed=1),job,157,False,300000,5.01
+Ngẫu nhiên 7x5 (seed=1),machine,120,True,13417,0.216
+Ngẫu nhiên 7x5 (seed=1),zero,157,False,300000,4.603
+Ngẫu nhiên 8x5 (seed=1),combined,135,True,266948,5.62
+Ngẫu nhiên 8x5 (seed=1),job,177,False,300000,6.566
+Ngẫu nhiên 8x5 (seed=1),machine,135,True,268219,5.669
+Ngẫu nhiên 8x5 (seed=1),zero,158,False,300000,4.986
