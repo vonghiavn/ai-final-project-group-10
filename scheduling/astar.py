@@ -417,11 +417,6 @@ def _fallback(inst, res, open_heap, current, incumbent, root, finish, reason) ->
     best = candidate
     if incumbent is not None and incumbent.g <= candidate.g:
         best = incumbent
-    # Khi tắt UB, lời giải đầy đủ không được ghi làm incumbent mà vẫn nằm trong OPEN -> xét cả chúng
-    n_ops = inst.n_operations
-    for _, _, _, n in open_heap:
-        if n.depth == n_ops and n.g < best.g:
-            best = n
     optimal = best.g <= proven_lb
     return finish(f"{reason} - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)"
                   if not optimal else f"{reason} - nhưng lời giải đạt cận dưới nên tối ưu",
