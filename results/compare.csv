@@ -1,0 +1,13 @@
+﻿instance,size,n_ops,lower_bound,reference,astar_makespan,astar_optimal,astar_gap,astar_time,astar_expanded,astar_max_open,csa_best,csa_mean,csa_worst,csa_std,csa_gap_best,csa_hit_ref,csa_runs,csa_time_mean,csa_evals_mean,astar_status
+Ví dụ 3x3,3x3,8,11,11,11,True,0.0,0.0001,10,2,11,11,11,0.0,0.0,10,10,0.0875,556,Đã duyệt hết không gian: lời giải tốt nhất là tối ưu
+Xưởng cơ khí 4x3,4x3,12,19,19,19,True,0.0,0.0002,12,5,19,19,19,0.0,0.0,10,10,0.2028,7950.9,Tìm thấy lời giải tối ưu (A*)
+Ví dụ 5x4,5x4,20,23,23,23,True,0.0,0.0001,0,0,23,23,23,0.0,0.0,10,10,0.3002,9028.6,Lời giải tham lam ban đầu đã là tối ưu (được A* chứng minh)
+"ft06 (6x6, tối ưu 55)",6x6,36,55,55,55,True,0.0,0.02,1573,262,55,55,55,0.0,0.0,10,10,0.4595,9030,Tìm thấy lời giải tối ưu (A*)
+Ngẫu nhiên 8x5 (seed=1),8x5,40,135,135,135,True,0.0,4.7921,266948,133569,135,137.3,141,2.492,0.0,3,10,0.5303,9028.4,Tìm thấy lời giải tối ưu (A*)
+Ngẫu nhiên 8x8 (seed=1),8x8,64,144,146,159,False,8.9041,5.9898,300000,96348,146,147.9,150,0.9434,0.0,1,10,0.7528,9030,Vượt giới hạn 300000 nút - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)
+Ngẫu nhiên 10x5 (seed=1),10x5,50,149,149,197,False,32.2148,6.99,300000,170497,149,150.7,153,1.3454,0.0,3,10,0.6274,9029.8,Vượt giới hạn 300000 nút - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)
+Ngẫu nhiên 10x10 (seed=1),10x10,100,158,172,210,False,22.093,7.7678,300000,161702,172,175.8,181,2.4413,0.0,1,10,1.1496,9030,Vượt giới hạn 300000 nút - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)
+Ngẫu nhiên 15x5 (seed=1),15x5,75,197,197,197,True,0.0,0.0233,1590,1487,197,197,197,0.0,0.0,10,10,1.028,9030,Tìm thấy lời giải tối ưu (A*)
+Ngẫu nhiên 15x10 (seed=1),15x10,150,216,222,247,False,11.2613,12.5653,300000,313236,222,224,227,2.0,0.0,4,10,1.9085,9030,Vượt giới hạn 300000 nút - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)
+Ngẫu nhiên 20x5 (seed=1),20x5,100,255,255,255,True,0.0,0.2115,12582,10601,255,255,255,0.0,0.0,10,10,1.5757,9030,Tìm thấy lời giải tối ưu (A*)
+Ngẫu nhiên 20x10 (seed=1),20x10,200,274,274,311,False,13.5036,15.5095,300000,342069,274,275.3,279,1.9519,0.0,6,10,3.0405,9030,Vượt giới hạn 300000 nút - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)

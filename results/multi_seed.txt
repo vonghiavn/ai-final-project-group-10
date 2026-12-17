@@ -1,0 +1,26 @@
+Độ vững của kết luận: mỗi kích thước chạy thêm các bài ngẫu nhiên seed 2, 3, 4 (thời gian xử lý 1..20; A*: 300.000 nút / 30 s; CSA: N=30, 300 vòng, 5 lần chạy)
+'TƯ?' = A* đã chứng minh tối ưu; 'CSA=LB' = số lần CSA đạt đúng cận dưới (tức chắc chắn tối ưu)
+
+Bài      seed    LB    A*   TƯ?  t A*(s) CSA best  CSA TB   std t CSA(s)  CSA=LB  Tốt hơn (A* vs CSA TB)
+--------------------------------------------------------------------------------------------------------
+8x8         2   142   180  chưa     8.96      147   151.2   2.6     1.02     0/5  CSA
+8x8         3   148   179  chưa     9.45      152   156.0   2.3     1.11     0/5  CSA
+8x8         4   116   135  chưa     9.76      118   119.6   2.0     1.15     0/5  CSA
+10x10        2   154   191  chưa    10.22      167   169.0   1.3     1.56     0/5  CSA
+10x10        3   159   203  chưa    12.00      177   177.6   1.2     1.57     0/5  CSA
+10x10        4   142   187  chưa    10.92      160   161.4   1.2     1.50     0/5  CSA
+15x10        2   188   241  chưa    15.14      201   203.0   2.1     2.38     0/5  CSA
+15x10        3   200   264  chưa    18.59      231   232.0   1.3     3.21     0/5  CSA
+15x10        4   194   229  chưa    27.20      207   210.6   2.4     2.84     0/5  CSA
+15x5         2   190   216  chưa    15.31      190   190.0   0.0     1.32     5/5  CSA
+15x5         3   193   200  chưa     9.91      193   193.0   0.0     1.38     5/5  CSA
+15x5         4   184   184    có     0.19      184   184.0   0.0     2.31     5/5  hòa
+20x5         2   241   268  chưa    30.25      241   241.0   0.0     3.93     5/5  CSA
+20x5         3   264   271  chưa    14.43      264   264.0   0.0     2.76     5/5  CSA
+20x5         4   237   240  chưa     9.68      237   237.0   0.0     1.81     5/5  CSA
+
+8x8: A* chứng minh tối ưu 0/3 bài; CSA tốt hơn A* 3/3, hòa 0, A* tốt hơn 0; gap TB của CSA so với LB = 5.0%
+10x10: A* chứng minh tối ưu 0/3 bài; CSA tốt hơn A* 3/3, hòa 0, A* tốt hơn 0; gap TB của CSA so với LB = 11.7%
+15x10: A* chứng minh tối ưu 0/3 bài; CSA tốt hơn A* 3/3, hòa 0, A* tốt hơn 0; gap TB của CSA so với LB = 10.8%
+15x5: A* chứng minh tối ưu 1/3 bài; CSA tốt hơn A* 2/3, hòa 1, A* tốt hơn 0; gap TB của CSA so với LB = 0.0%
+20x5: A* chứng minh tối ưu 0/3 bài; CSA tốt hơn A* 3/3, hòa 0, A* tốt hơn 0; gap TB của CSA so với LB = 0.0%
