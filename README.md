@@ -233,4 +233,4 @@ Tổng hợp: CSA (trung bình 5 lần) tốt hơn A\* ở **14/15 bài**, hòa 
    cận theo job cần 190.024 nút, cận kết hợp chỉ cần 1.573 nút (ít hơn khoảng 120 lần). Cận theo máy đóng góp nhiều nhất
    vì với JSSP nút thắt cổ chai thường nằm ở máy bận nhất.
 8. **Tham số CSA** (`results/csa_parameters.txt`, bài 10x10): fl = 1.5, AP = 0.05 tốt nhất (TB 174.4). fl = 0.5 thì hội tụ
-   sớm (TB ≈ 179–185), fl = 2.5 thì bước nhảy gần như ngẫu nhiên (TB ≈ 185), AP = 0.4 thì khám phá quá nhiều.
+   sớm (TB ≈ 179–185), fl = 2.5 thì bước nhảy gần như ngẫu nhiên (TB ≈ 185), AP = 0.4 thì khám phá quá nhiều
