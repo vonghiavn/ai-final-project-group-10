@@ -23,6 +23,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import warnings
+from dataclasses import replace
 from tkinter import filedialog, messagebox, ttk
 
 import matplotlib
@@ -521,7 +522,11 @@ class App(tk.Tk):
     def _on_save(self) -> None:
         path = filedialog.asksaveasfilename(defaultextension=".txt", filetypes=[("Text", "*.txt")])
         if path:
-            save_instance(self.instance, path)
+            try:
+                save_instance(self.instance, path)
+            except OSError as e:
+                messagebox.showerror("Lỗi ghi file", f"Không lưu được file:\n{e}")
+                return
             self.status.set(f"Đã lưu: {path}")
 
     def _on_apply_text(self) -> None:
@@ -691,8 +696,11 @@ class App(tk.Tk):
             path = filedialog.asksaveasfilename(parent=win, defaultextension=".txt",
                                                 filetypes=[("Text", "*.txt")])
             if path:
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write("\n".join(result.steps) + "\n")
+                try:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write("\n".join(result.steps) + "\n")
+                except OSError as e:
+                    messagebox.showerror("Lỗi ghi file", f"Không lưu được file:\n{e}", parent=win)
 
         ttk.Button(bar, text="Lưu ra file .txt", command=save).pack(side="left")
         ttk.Label(bar, text=f"  {len(result.steps)} dòng", style="Sub.TLabel").pack(side="left")
@@ -805,6 +813,10 @@ class App(tk.Tk):
                       time_limit=float(self.c_time.get()),
                       trace_iters=TRACE_ITERS if self.c_trace.get() else 0)
         p.validate()
+        if p.seed is not None and p.seed < 0:
+            raise ValueError("Seed phải là số nguyên ≥ 0 (hoặc để trống)")
+        if p.time_limit <= 0:
+            raise ValueError("Thời gian tối đa phải > 0")
         return p
 
     def _on_run_csa(self) -> None:
@@ -955,6 +967,8 @@ class App(tk.Tk):
                 msg = f"So sánh A* - CSA: [{i}/{len(insts)}] đang chạy {inst.name} ...   (bấm ■ Dừng để hủy)"
                 self._post(lambda msg=msg: (self.cmp_progress.set(msg), self.status.set(msg)))
                 row = compare_one(inst, a_cfg, c_params, runs, self._should_stop)
+                if self._stop.is_set():  # bộ đang chạy dở khi bấm Dừng -> không đưa vào bảng/CSV
+                    break
                 self._post(lambda row=row: self._add_compare_row(row))
             return None
 
@@ -965,7 +979,9 @@ class App(tk.Tk):
                 self.astar_result, self.csa_result = r["_astar"], r["_csa_best"]
                 self._show_astar_text(self.astar_result)
                 self._draw_astar()
-                self._show_csa_text(self.csa_result, c_params)
+                # hiện đúng seed của lần chạy CSA tốt nhất (seed gốc + thứ tự lần chạy)
+                best_seed = c_params.seed + r["_csa"].index(r["_csa_best"])
+                self._show_csa_text(self.csa_result, replace(c_params, seed=best_seed))
                 self._draw_csa()
 
         self._run_background(job, done, "Đang chạy so sánh ...")
@@ -987,7 +1003,12 @@ class App(tk.Tk):
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV", "*.csv")])
         if path:
-            save_csv(self.compare_rows, path)
+            try:
+                save_csv(self.compare_rows, path)
+            except OSError as e:
+                messagebox.showerror("Lỗi ghi file",
+                                     f"Không xuất được CSV (file có đang mở trong Excel không?):\n{e}")
+                return
             self.status.set(f"Đã xuất {len(self.compare_rows)} dòng ({len(CSV_COLUMNS)} cột) ra {path}")
 
     # ------------------------------------------------------------------ Tab 5: Giới thiệu
@@ -1074,10 +1095,17 @@ class App(tk.Tk):
     def _poll_queue(self) -> None:
         try:
             while True:
-                self._queue.get_nowait()()
-        except queue.Empty:
-            pass
-        self.after(80, self._poll_queue)
+                try:
+                    fn = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    fn()
+                except Exception as e:  # noqa: BLE001 - một lỗi hiển thị không được làm treo giao diện
+                    self.status.set("Lỗi khi cập nhật giao diện.")
+                    messagebox.showerror("Lỗi khi cập nhật giao diện", f"{type(e).__name__}: {e}")
+        finally:
+            self.after(80, self._poll_queue)
 
 
 def main() -> None:
