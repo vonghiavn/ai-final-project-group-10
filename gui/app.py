@@ -14,7 +14,7 @@ Các thuật toán chạy trong luồng (thread) riêng để giao diện không
 
 from __future__ import annotations
 
-import ctypes 
+import ctypes
 import logging
 import queue
 import sys
@@ -38,7 +38,7 @@ from scheduling.compare import AStarConfig, CSV_COLUMNS, compare_one, save_csv  
 from scheduling.csa import CSAParams, solve_csa  # noqa: E402
 from scheduling.instances import (PRESETS, benchmark_set, get_preset, instance_to_text,  # noqa: E402
                                   load_instance, parse_instance, random_instance, save_instance)
-from scheduling.problem import Instance, validate_schedule  # noqa: E402
+from scheduling.problem import Instance, trivial_lower_bound, validate_schedule  # noqa: E402
 from scheduling.visualize import (plot_compare_bars, plot_convergence, plot_gantt,  # noqa: E402
                                   plot_heuristic_bars)
 
@@ -57,6 +57,7 @@ THEME = {
     "status": "#E4EAF2",
 }
 UI_FONT = "Segoe UI"
+NOT_PRESET = "(đang dùng dữ liệu khác)"  # hiện ở ô "Ví dụ có sẵn" khi dữ liệu không phải ví dụ có sẵn
 
 # Biểu đồ trong cửa sổ ứng dụng: chỉ đổi font/màu khung trục cho đồng bộ giao diện, KHÔNG đổi dữ liệu.
 # (Chỉ áp dụng trong tiến trình GUI; ảnh kết quả do run_experiments.py xuất ra không bị ảnh hưởng.)
@@ -119,6 +120,10 @@ THUẬT TOÁN TÌM KIẾM QUẠ - CROW SEARCH ALGORITHM (Askarzadeh, 2016)
         nếu rand ≥ AP : x_i ← x_i + r·fl·(m_j − x_i)      (khai thác)
         ngược lại    : x_i ← vị trí ngẫu nhiên             (khám phá)
     cập nhật m_i nếu vị trí mới tốt hơn.
+  • Hai điều chỉnh của nhóm so với bài gốc:
+      (a) r là VECTOR ngẫu nhiên trong [0,1]^D (mỗi chiều một số riêng), bài gốc r là một số;
+      (b) vị trí mới được kẹp (clip) về [0,1] để luôn là random-key hợp lệ,
+          bài gốc giữ nguyên vị trí cũ nếu vị trí mới ra ngoài miền.
   • Mã hóa Random-Key: x ∈ [0,1]^D → sắp xếp → dãy job có lặp → giải mã thành lịch
     (chèn công đoạn vào khe trống sớm nhất).
 
@@ -386,7 +391,6 @@ class App(tk.Tk):
 
         canvas.get_tk_widget().bind("<Configure>", on_resize, add="+")
 
-
     # ------------------------------------------------------------------ Tab 1: Dữ liệu
     def _build_tab_data(self) -> None:
         px = self._px
@@ -447,6 +451,11 @@ class App(tk.Tk):
         self.data_text.pack(fill="x")
         ttk.Label(right, text="Bảng công việc (Máy(thời gian) theo thứ tự công đoạn):",
                   style="Section.TLabel").pack(anchor="w", pady=(px(12), px(4)))
+        # Dòng thông tin pack TRƯỚC bảng (side=bottom) để luôn được giữ chỗ, không bị bảng che khi cửa sổ thấp
+        self.data_info = tk.StringVar()
+        info = ttk.Label(right, textvariable=self.data_info, style="Info.TLabel")
+        info.pack(side="bottom", anchor="w", fill="x", pady=(px(6), 0))
+        self._autowrap(info)
         cols = ("job", "route", "total")
         self.data_tree = ttk.Treeview(right, columns=cols, show="headings", height=12)
         for c, t, w in [("job", "Công việc", 80), ("route", "Lộ trình công đoạn", 700), ("total", "Tổng TG", 80)]:
@@ -455,8 +464,6 @@ class App(tk.Tk):
             self.data_tree.column(c, width=px(w), anchor=anchor)
         self.data_tree.tag_configure("odd", background=THEME["soft"])
         self.data_tree.pack(fill="both", expand=True)
-        self.data_info = tk.StringVar()
-        ttk.Label(right, textvariable=self.data_info, style="Info.TLabel").pack(anchor="w", pady=(px(6), 0))
 
     def _load_instance(self, inst: Instance) -> None:
         self.instance = inst
@@ -470,9 +477,14 @@ class App(tk.Tk):
             self.data_tree.insert("", "end", values=(f"J{j}", route, inst.remaining[j][0]),
                                   tags=("odd",) if j % 2 else ())  # sọc xen kẽ cho dễ đọc
         loads = inst.machine_loads()
-        self.data_info.set(inst.summary() + "   |   Tải từng máy: "
-                           + ", ".join(f"M{m}={l}" for m, l in enumerate(loads)))
-        self.inst_label.set("Dữ liệu hiện tại: " + inst.summary())
+        lb = trivial_lower_bound(inst)
+        longest_job = max(rem[0] for rem in inst.remaining)
+        self.data_info.set(f"LB đơn giản = max(job dài nhất = {longest_job}, máy bận nhất = {max(loads)}) = {lb}"
+                           "   |   Tải từng máy: " + ", ".join(f"M{m}={l}" for m, l in enumerate(loads)))
+        self.inst_label.set(f"Dữ liệu hiện tại: {inst.name}: {inst.n_jobs} công việc x {inst.n_machines} máy, "
+                            f"{inst.n_operations} công đoạn, LB đơn giản = {lb}")
+        # Ô "Ví dụ có sẵn" luôn khớp với dữ liệu đang dùng (sinh ngẫu nhiên / mở file / sửa tay -> không phải ví dụ)
+        self.preset_var.set(inst.name if inst.name in PRESETS else NOT_PRESET)
         if hasattr(self, "astar_fig"):
             self._draw_astar()
             self._draw_csa()
@@ -488,6 +500,9 @@ class App(tk.Tk):
 
     def _on_load_preset(self) -> None:
         if self._data_locked():
+            return
+        if self.preset_var.get() not in PRESETS:
+            messagebox.showinfo("Chọn ví dụ", "Hãy chọn một ví dụ trong danh sách rồi bấm 'Nạp ví dụ'.")
             return
         self._load_instance(get_preset(self.preset_var.get()))
         self.status.set(f"Đã nạp ví dụ: {self.instance.name}")
@@ -725,7 +740,8 @@ class App(tk.Tk):
             f"Makespan (Cmax)  : {r.makespan}",
             f"Đã chứng minh TƯ : {'CÓ' if r.optimal else 'CHƯA'}",
             f"Heuristic        : {HEURISTICS.get(r.heuristic, r.heuristic)}",
-            f"Cận dưới (LB)    : {r.lower_bound}   (gap = {r.gap_percent:.2f}%)",
+            f"LB A* chứng minh : {r.lower_bound}   (gap = {r.gap_percent:.2f}%)",
+            f"LB đơn giản      : {trivial_lower_bound(inst)}   (job dài nhất / máy bận nhất)",
             f"Cận trên ban đầu : {r.initial_ub}",
             f"Số nút mở rộng   : {r.nodes_expanded:,}",
             f"Số nút sinh ra   : {r.nodes_generated:,}",
@@ -909,12 +925,13 @@ class App(tk.Tk):
         ttk.Button(top, text="Xuất CSV...", command=self._on_export_csv).pack(side="left", padx=px(10))
         note = ttk.Label(tab, text="(Dùng tham số đang đặt ở tab A* và tab CSA. CSA chạy nhiều lần với seed khác nhau "
                                    "để đánh giá độ ổn định. Cột 'Đạt tốt nhất' = số lần CSA đạt mốc tham chiếu: tối ưu đã biết "
-                                   "hoặc tối ưu do A* chứng minh; nếu chưa có thì là Cmax tốt nhất mà A* và CSA tìm được.)",
+                                   "hoặc tối ưu do A* chứng minh; nếu chưa có thì là Cmax tốt nhất mà A* và CSA tìm được. "
+                                   "'LB (A*)' = cận dưới A* chứng minh được, ≥ LB đơn giản ở tab Dữ liệu.)",
                          style="Sub.TLabel")
         note.pack(anchor="w", fill="x", padx=px(10), pady=(0, px(4)))
         self._autowrap(note)
 
-        cols = [("instance", "Bộ dữ liệu", 190), ("size", "Cỡ", 55), ("lower_bound", "LB", 50),
+        cols = [("instance", "Bộ dữ liệu", 190), ("size", "Cỡ", 55), ("lower_bound", "LB (A*)", 65),
                 ("astar_makespan", "A* Cmax", 65), ("astar_optimal", "A* đã chứng minh tối ưu", 160),
                 ("astar_time", "A* t(s)", 65), ("astar_expanded", "A* số nút", 85),
                 ("csa_best", "CSA best", 65), ("csa_mean", "CSA TB", 65), ("csa_std", "CSA std", 60),
