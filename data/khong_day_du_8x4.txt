@@ -1,0 +1,11 @@
+# Ngẫu nhiên 8x4 (seed=5)
+# Mỗi dòng: cặp (máy thời_gian) theo thứ tự công đoạn
+8 4
+0 14
+1 2  2 6
+2 10
+3 5  2 3  0 15  1 14
+1 10  2 10
+1 14
+1 14  2 3
+3 3  0 12

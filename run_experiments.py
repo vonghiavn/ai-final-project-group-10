@@ -237,7 +237,9 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     if args.all:
-        args.variants = args.params = args.heuristics = args.seeds = True
+        args.params = args.heuristics = args.seeds = True
+        # --variants cần kết quả so sánh chính nên chỉ bật khi không có --no-main
+        args.variants = args.variants or not args.no_main
     if args.no_main:
         if args.variants:
             ap.error("--variants cần kết quả so sánh chính, không dùng chung với --no-main")
