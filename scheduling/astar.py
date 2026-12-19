@@ -44,7 +44,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Tuple
 
-from .problem import Instance, Schedule, ScheduledOp, schedule_from_ops, trivial_lower_bound
+from .problem import Instance, Schedule, ScheduledOp, schedule_from_ops
 
 INF = float("inf")
 
@@ -280,20 +280,12 @@ def solve_astar(
         res.status = status
         res.optimal = optimal
         res.time_sec = time.perf_counter() - t0
-        # Cận dưới báo ra không bao giờ yếu hơn LB đơn giản (job dài nhất / máy bận nhất),
-        # kể cả khi dùng heuristic yếu ("job", "zero") mà dừng sớm vì hết giới hạn
-        proven = max(lb, root.lb, trivial_lower_bound(inst))
         if best is not None:
             res.schedule = reconstruct(best)
             res.makespan = best.g
-            res.lower_bound = min(proven, best.g)
-            if not optimal and best.g <= proven:
-                res.optimal = True
-                note = "(lời giải đạt cận dưới đơn giản nên tối ưu)"
-                res.status = (status.replace("(chưa chứng minh tối ưu)", note)
-                              if "(chưa chứng minh tối ưu)" in status else f"{status} {note}")
+            res.lower_bound = min(max(lb, root.lb), best.g)
         else:
-            res.lower_bound = proven
+            res.lower_bound = max(lb, root.lb)
         return res
 
     while open_heap:
@@ -425,11 +417,6 @@ def _fallback(inst, res, open_heap, current, incumbent, root, finish, reason) ->
     best = candidate
     if incumbent is not None and incumbent.g <= candidate.g:
         best = incumbent
-    # Khi tắt UB, lời giải đầy đủ không được ghi làm incumbent mà vẫn nằm trong OPEN -> xét cả chúng
-    n_ops = inst.n_operations
-    for _, _, _, n in open_heap:
-        if n.depth == n_ops and n.g < best.g:
-            best = n
     optimal = best.g <= proven_lb
     return finish(f"{reason} - trả về lời giải tốt nhất tìm được (chưa chứng minh tối ưu)"
                   if not optimal else f"{reason} - nhưng lời giải đạt cận dưới nên tối ưu",
