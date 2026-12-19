@@ -34,6 +34,7 @@ engineering optimization problems: Crow search algorithm", Computers & Structure
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
@@ -60,8 +61,8 @@ class CSAParams:
             raise ValueError("Số quạ phải >= 2")
         if self.max_iter < 1:
             raise ValueError("Số vòng lặp phải >= 1")
-        if self.fl <= 0:
-            raise ValueError("fl phải > 0")
+        if not math.isfinite(self.fl) or self.fl <= 0:
+            raise ValueError("fl phải là số thực > 0")
         if not (0.0 <= self.ap <= 1.0):
             raise ValueError("AP phải nằm trong [0, 1]")
         if self.trace_iters < 0:

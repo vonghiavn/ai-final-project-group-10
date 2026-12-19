@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import queue
 import sys
 import threading
@@ -615,6 +616,8 @@ class App(tk.Tk):
     def _astar_config(self) -> AStarConfig:
         cfg = AStarConfig(float(self.a_weight.get()), int(self.a_nodes.get()), float(self.a_time.get()),
                           self.a_ub.get(), self._heuristic_key())
+        if not (math.isfinite(cfg.weight) and math.isfinite(cfg.time_limit)):
+            raise ValueError("w và thời gian phải là số thực hữu hạn")
         if cfg.weight < 1 or cfg.max_nodes < 1 or cfg.time_limit <= 0:
             raise ValueError("w ≥ 1, số nút ≥ 1, thời gian > 0")
         return cfg
@@ -679,8 +682,13 @@ class App(tk.Tk):
                 lines.append(f"• {name}")
                 lines.append(f"    Cmax = {r.makespan}, chứng minh tối ưu: {'Có' if r.optimal else 'Chưa'}")
                 lines.append(f"    Số nút mở rộng = {r.nodes_expanded:,}, thời gian = {r.time_sec:.2f}s")
-            lines += ["", "Nhận xét: cả 4 heuristic đều admissible nên khi chạy đủ lâu đều cho lời giải tối ưu;",
-                      "heuristic càng sát giá trị thật (càng lớn mà vẫn không vượt quá) thì A* càng phải",
+            if cfg.weight == 1:
+                lines += ["", "Nhận xét: cả 4 heuristic đều admissible nên khi chạy đủ lâu đều cho lời giải tối ưu;"]
+            else:
+                lines += ["", f"Nhận xét: với w = {cfg.weight:g} (Weighted A*) thì không còn bảo đảm tối ưu, Cmax chỉ "
+                              f"chắc chắn ≤ {cfg.weight:g} × tối ưu;",
+                          "đặt w = 1 để thấy cả 4 heuristic admissible đều cho lời giải tối ưu. Nhìn chung,"]
+            lines += ["heuristic càng sát giá trị thật (càng lớn mà vẫn không vượt quá) thì A* càng phải",
                       "mở rộng ít nút. h = 0 chính là tìm kiếm mù UCS -> bùng nổ nhanh nhất."]
             self.a_text.delete("1.0", "end")
             self.a_text.insert("1.0", "\n".join(lines))
@@ -831,8 +839,8 @@ class App(tk.Tk):
         p.validate()
         if p.seed is not None and p.seed < 0:
             raise ValueError("Seed phải là số nguyên ≥ 0 (hoặc để trống)")
-        if p.time_limit <= 0:
-            raise ValueError("Thời gian tối đa phải > 0")
+        if not math.isfinite(p.time_limit) or p.time_limit <= 0:
+            raise ValueError("Thời gian tối đa phải là số thực > 0")
         return p
 
     def _on_run_csa(self) -> None:
